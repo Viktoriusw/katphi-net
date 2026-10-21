@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+dist/
+venv/
+.pytest_cache/
+katphi_tv_data/

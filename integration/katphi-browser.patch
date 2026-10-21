@@ -1,0 +1,94 @@
+diff --git a/katphi_linux.spec b/katphi_linux.spec
+index 0aeab33..257d15a 100644
+--- a/katphi_linux.spec
++++ b/katphi_linux.spec
+@@ -119,6 +119,18 @@ app_hiddenimports = [
+     # Usados solo por plugins (se empaquetan como datos y PyInstaller no los analiza)
+     'wave',          # voice_control
+     'array',         # voice_control
++    'struct',        # katphi_tv
++    'socket',
++    'ipaddress',
++    'argparse',
++    'signal',
++    'itertools',
++    'collections',
++    'html',
++    'cryptography.hazmat.primitives.asymmetric.ed25519',
++    'cryptography.hazmat.primitives.asymmetric.x25519',
++    'cryptography.hazmat.primitives.ciphers.aead',
++    'cryptography.hazmat.primitives.kdf.hkdf',
+     'typing',
+     'pathlib',
+     're',
+diff --git a/katphi_windows.spec b/katphi_windows.spec
+index 734530f..f7df808 100644
+--- a/katphi_windows.spec
++++ b/katphi_windows.spec
+@@ -122,6 +122,18 @@ app_hiddenimports = [
+     # Usados solo por plugins (se empaquetan como datos y PyInstaller no los analiza)
+     'wave',          # voice_control
+     'array',         # voice_control
++    'struct',        # katphi_tv
++    'socket',
++    'ipaddress',
++    'argparse',
++    'signal',
++    'itertools',
++    'collections',
++    'html',
++    'cryptography.hazmat.primitives.asymmetric.ed25519',
++    'cryptography.hazmat.primitives.asymmetric.x25519',
++    'cryptography.hazmat.primitives.ciphers.aead',
++    'cryptography.hazmat.primitives.kdf.hkdf',
+     'typing',
+     'pathlib',
+     're',
+diff --git a/unified_plugin_config.json b/unified_plugin_config.json
+index 947fa4a..9cce351 100644
+--- a/unified_plugin_config.json
++++ b/unified_plugin_config.json
+@@ -67,6 +67,25 @@
+       "icon": "icons/tor_off.png",
+       "type": "native"
+     },
++    "katphi_tv": {
++      "name": "Katphi TV",
++      "version": "1.0.0",
++      "author": "Katphi Team",
++      "description": "Televisión en directo P2P sin servidor central: emite con OBS y mira las salas de otros usuarios.",
++      "premium": true,
++      "category": "network",
++      "tags": ["streaming", "p2p", "obs", "live"],
++      "features": ["Directorio de salas descentralizado", "Emisión desde OBS", "Malla P2P de vídeo", "Chat con moderación"],
++      "trial_days": 7,
++      "requirements": {
++        "min_browser_version": "3.5.0",
++        "dependencies": ["cryptography"]
++      },
++      "permissions": ["network_access", "ui_modification", "clipboard"],
++      "icon": "katphi_tv_icon.svg",
++      "download_url": "https://api.katphi.com/api/plugins/katphi_tv/download",
++      "info_url": "https://api.katphi.com/api/plugins/katphi_tv/info"
++    },
+     "themes": {
+       "name": "Advanced Theme System",
+       "version": "1.0.0",
+diff --git a/unified_plugin_manager.py b/unified_plugin_manager.py
+index 2ede55b..27dd999 100644
+--- a/unified_plugin_manager.py
++++ b/unified_plugin_manager.py
+@@ -444,6 +444,13 @@ class UnifiedPluginManager(QObject):
+                 "trial_days": 7
+             },
+ 
++            "katphi_tv": {
++                "name": "Katphi TV",
++                "free_features": [],
++                "premium_features": ["watch", "broadcast", "chat"],
++                "trial_days": 7
++            },
++
+             "ai_assistant": {
+ 
+                 "name": "Asistente de IA",
