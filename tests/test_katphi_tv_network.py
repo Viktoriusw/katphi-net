@@ -26,7 +26,8 @@ needs_ffmpeg = pytest.mark.skipif(not FFMPEG, reason="ffmpeg no instalado")
 
 
 def settings(boot=None, upload=0):
-    return Settings(listen_host="127.0.0.1", listen_port=0, upnp=False, lan_discovery=False,
+    return Settings(network="clear", listen_host="127.0.0.1", listen_port=0, upnp=False,
+                    lan_discovery=False,
                     bootstrap=[boot] if boot else [], dns_seeds=[], announce_loopback=True,
                     rtmp_port=0, low_quality=False, upload_kbps=upload)
 

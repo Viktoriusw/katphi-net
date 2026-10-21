@@ -290,6 +290,12 @@ class Host:
         self.reachable: Optional[bool] = None       # AutoNAT
         self.relay_addrs: List[str] = []
         self.hide_direct_addrs = False              # modo privacidad
+        # Red Tor: solo dirección onion propia y conexiones por el SOCKS de Tor.
+        # Ningún otro nodo llega a conocer nuestra IP ni nosotros la suya.
+        self.tor_only = False
+        self.tor_socks: Optional[Tuple[str, int]] = None
+        self.onion_addr: Optional[str] = None
+        self.timeout_scale = 1.0
         self.started = time.time()
         self.set_handler("id", self._on_identify)
         self.set_handler("ping", self._on_ping)
@@ -386,6 +392,8 @@ class Host:
         return None
 
     def listen_addrs(self) -> List[str]:
+        if self.tor_only:
+            return [self.onion_addr] if self.onion_addr else []
         addrs: List[str] = []
         if self.listen_enabled and self.listen_port and not self.hide_direct_addrs:
             pub = self.public_addr()
@@ -402,7 +410,7 @@ class Host:
 
     def identify_msg(self, conn: Connection) -> dict:
         return {"t": "id", "listen": self.listen_addrs(),
-                "obs": "" if conn.relayed else conn.remote, "agent": AGENT,
+                "obs": "" if (conn.relayed or self.tor_only) else conn.remote, "agent": AGENT,
                 "caps": self.caps_fn()}
 
     def push_identify(self) -> None:
@@ -411,8 +419,16 @@ class Host:
 
     async def _on_identify(self, conn: Connection, header: dict, payload: bytes) -> None:
         listen = [a for a in header.get("listen", []) if isinstance(a, str)][:8]
+        if self.tor_only:
+            # En la red Tor no se guarda ni se usa ninguna dirección IP
+            listen = [a for a in listen if wire.is_onion_addr(a)]
         conn.info = {"listen": listen, "agent": str(header.get("agent", ""))[:64],
                      "caps": header.get("caps") if isinstance(header.get("caps"), dict) else {}}
+        if self.tor_only:
+            self.peerstore.add_addrs(conn.peer_id, listen)
+            self.peerstore.get(conn.peer_id).caps = conn.info["caps"]
+            conn.identified.set()
+            return
         addrs = list(listen)
         # La IP desde la que nos llama + su puerto de escucha también es candidata
         if not conn.relayed and not conn.outbound and conn.remote:
@@ -454,6 +470,8 @@ class Host:
 
     async def _on_inbound(self, reader, writer) -> None:
         pipe = TcpPipe(reader, writer)
+        if self.tor_only:
+            pipe.remote = ""        # llega desde el propio Tor local
         if len(self.connections) >= self.max_connections:
             pipe.close()
             return
@@ -474,7 +492,7 @@ class Host:
         conn.start()
         conn.send(self.identify_msg(conn))
         try:
-            await asyncio.wait_for(conn.identified.wait(), IDENTIFY_TIMEOUT)
+            await asyncio.wait_for(conn.identified.wait(), IDENTIFY_TIMEOUT * self.timeout_scale)
         except asyncio.TimeoutError:
             conn.close("sin identify")
             raise HandshakeError("el nodo no se identificó") from None
@@ -530,10 +548,25 @@ class Host:
         return conn if conn and not conn.closed else None
 
     async def dial_tcp(self, addr: str, expected: Optional[bytes] = None,
-                       timeout: float = DIAL_TIMEOUT) -> Connection:
-        host, port = wire.parse_tcp_addr(addr)
-        reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout)
+                       timeout: Optional[float] = None) -> Connection:
+        """Conecta a una dirección ``tcp:`` u ``onion:``."""
+        timeout = timeout or DIAL_TIMEOUT * self.timeout_scale
+        if addr.startswith("onion:"):
+            if self.tor_socks is None:
+                raise ConnectionError("Tor no está disponible")
+            from .tor import socks_connect
+            host, port = wire.parse_onion_addr(addr)
+            # Circuitos distintos por destino (aislamiento por credenciales SOCKS)
+            isolation = expected.hex()[:16] if expected else host[:16]
+            reader, writer = await socks_connect(self.tor_socks, host, port, timeout, isolation)
+        else:
+            if self.tor_only:
+                raise ConnectionError("en la red Tor no se conecta a direcciones IP")
+            host, port = wire.parse_tcp_addr(addr)
+            reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout)
         pipe = TcpPipe(reader, writer)
+        if self.tor_only:
+            pipe.remote = ""
         try:
             return await self.upgrade(pipe, initiator=True, expected=expected)
         except Exception:
@@ -551,7 +584,8 @@ class Host:
             raise
 
     async def connect(self, peer_id: bytes, addrs: Optional[List[str]] = None,
-                      timeout: float = DIAL_TIMEOUT * 2) -> Connection:
+                      timeout: Optional[float] = None) -> Connection:
+        timeout = max(timeout or 0, DIAL_TIMEOUT * 2 * self.timeout_scale)
         if peer_id == self.peer_id:
             raise ConnectionError("no se puede conectar con uno mismo")
         conn = self.get(peer_id)
@@ -574,7 +608,10 @@ class Host:
         relays = [a for a in addrs if wire.is_relay_addr(a)]
         own = set(self.listen_addrs())
         tcp = [a for a in tcp if a not in own]
-        if self.hide_direct_addrs:
+        if self.tor_only:
+            tcp = [a for a in addrs if a.startswith("onion:") and a not in own]
+            relays = []
+        elif self.hide_direct_addrs:
             # Modo privacidad: no revelar nuestra IP llamando directamente
             tcp = []
         errors = []
@@ -640,7 +677,7 @@ class Host:
         """Llamar al solicitante a la dirección que dice tener. Solo se
         aceptan direcciones con la IP desde la que nos habla (no se puede
         usar para que ataquemos a terceros)."""
-        if conn.relayed or not conn.remote:
+        if conn.relayed or not conn.remote or self.tor_only:
             return {"ok": None}
         src_ip = conn.remote.rpartition(":")[0].strip("[]")
         for addr in header.get("addrs", [])[:2]:
@@ -666,7 +703,7 @@ class Host:
 
     async def check_reachability(self) -> Optional[bool]:
         """Pregunta a hasta 3 nodos si nos pueden llamar desde fuera."""
-        if not self.listen_enabled or not self.public_ip:
+        if not self.listen_enabled or not self.public_ip or self.tor_only:
             return self.reachable
         cand = wire.tcp_addr(self.public_ip, self.mapped_port or self.listen_port)
         conns = [c for c in self.connections.values() if not c.relayed and c.remote

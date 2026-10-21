@@ -76,3 +76,27 @@ def parse_tcp_addr(addr: str) -> Tuple[str, int]:
 
 def is_relay_addr(addr: str) -> bool:
     return addr.startswith("relay:")
+
+
+# "onion:<56 caracteres>.onion:<puerto>": servicio onion v3 (red Tor)
+
+def onion_addr(host: str, port: int) -> str:
+    return f"onion:{host}:{port}"
+
+
+def parse_onion_addr(addr: str) -> Tuple[str, int]:
+    from .tor import is_onion
+    if not addr.startswith("onion:"):
+        raise ValueError(addr)
+    host, _, port = addr[6:].rpartition(":")
+    if not is_onion(host) or not port.isdigit() or not 0 < int(port) < 65536:
+        raise ValueError(addr)
+    return host, int(port)
+
+
+def is_onion_addr(addr: str) -> bool:
+    try:
+        parse_onion_addr(addr)
+        return True
+    except ValueError:
+        return False

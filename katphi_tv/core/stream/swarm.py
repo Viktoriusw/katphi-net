@@ -322,10 +322,11 @@ class Swarm:
         if peer_id in self.nbrs or peer_id == self.host.peer_id:
             return peer_id in self.nbrs
         try:
-            conn = await self.host.connect(peer_id, timeout=10)
+            conn = await self.host.connect(peer_id)
             h, _ = await conn.request({"t": "sw.join", "s": self.sidh, "room": b64(self.room),
                                        "r": self.rendition, "dist": self.dist,
-                                       "cap": self.my_caps()}, timeout=10)
+                                       "cap": self.my_caps()},
+                                      timeout=10 * self.host.timeout_scale)
         except Exception as e:
             logger.debug("[%s] no se pudo unir con %s: %s", self.sidh[:6], short_id(peer_id), e)
             self.candidates[peer_id] = time.monotonic() + 30
@@ -439,7 +440,8 @@ class Swarm:
         if conn is None:
             return False
         try:
-            h, _ = await conn.request({"t": "sw.push", "s": self.sidh, "on": on}, timeout=8)
+            h, _ = await conn.request({"t": "sw.push", "s": self.sidh, "on": on},
+                                         timeout=8 * self.host.timeout_scale)
         except Exception:
             return False
         ok = bool(h.get("ok"))
@@ -628,7 +630,8 @@ class Swarm:
         if conn is None:
             return
         try:
-            h, data = await conn.request({"t": "sw.init", "s": self.sidh, "iv": iv}, timeout=10)
+            h, data = await conn.request({"t": "sw.init", "s": self.sidh, "iv": iv},
+                                         timeout=10 * self.host.timeout_scale)
             rec = InitRecord.from_header(h, data)
         except Exception as e:
             logger.debug("[%s] init no disponible en %s: %s", self.sidh[:6], conn.short, e)
@@ -692,7 +695,7 @@ class Swarm:
             if not holders:
                 continue
             if (parent is not None and pn in parent.have
-                    and now - self.have_time.get(pn, now) < PUSH_GRACE):
+                    and now - self.have_time.get(pn, now) < PUSH_GRACE * self.host.timeout_scale):
                 continue    # está llegando por push
             best = min(holders, key=lambda n: (n.inflight, n.fails, -n.rx.rate, n.dist,
                                                random.random()))
@@ -707,7 +710,7 @@ class Swarm:
             if conn is None:
                 return
             h, data = await conn.request({"t": "sw.req", "s": self.sidh, "pn": pn},
-                                         timeout=REQ_TIMEOUT)
+                                         timeout=REQ_TIMEOUT * self.host.timeout_scale)
             piece = Piece.from_header(h, data)
             if piece.pn != pn:
                 raise RequestError("trozo equivocado")

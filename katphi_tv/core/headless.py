@@ -29,7 +29,12 @@ def parse_args(argv=None):
     p = argparse.ArgumentParser(description="Nodo de Katphi TV sin interfaz")
     p.add_argument("--data", type=Path, default=Path("./katphi_tv_data"),
                    help="carpeta de datos (claves, peers, ajustes)")
-    p.add_argument("--port", type=int, default=47100, help="puerto P2P TCP")
+    p.add_argument("--network", choices=("tor", "clear"), default="tor",
+                   help="tor (por defecto: nadie conoce la IP de nadie) o clear (TCP directo)")
+    p.add_argument("--tor-binary", default="", help="ruta del binario tor")
+    p.add_argument("--tor-control", default="", help="host:puerto de control de un Tor ya en marcha")
+    p.add_argument("--port", type=int, default=47100,
+                   help="puerto P2P (en Tor, puerto virtual del servicio onion)")
     p.add_argument("--host", default="0.0.0.0", help="dirección de escucha P2P")
     p.add_argument("--bootstrap", action="append", default=None,
                    help="nodo de arranque (host:puerto o id@host:puerto); repetible")
@@ -55,6 +60,10 @@ async def run(args) -> None:
     args.data.mkdir(parents=True, exist_ok=True)
     s = Settings.load(args.data)
     s.listen_host, s.listen_port = args.host, args.port
+    s.network = args.network
+    s.tor_binary, s.tor_control = args.tor_binary, args.tor_control
+    # Una puerta de entrada necesita una dirección estable
+    s.persistent_identity = True
     s.upload_kbps = args.upload
     s.relay_enabled = not args.no_relay
     s.upnp = not args.no_upnp
@@ -69,7 +78,18 @@ async def run(args) -> None:
     node = TVNode(args.data, s, enable_rtmp=bool(args.broadcast), enable_http=False)
     await node.start()
     print(f"Nodo {b32(node.host.peer_id)}")
-    print(f"Para usarlo como arranque:  {b32(node.host.peer_id)}@<IP pública>:{node.host.listen_port}")
+    if node.tor_mode:
+        print("Conectando a Tor…")
+        while node.host.onion_addr is None:
+            if node.tor.state == "error":
+                print(f"Error de Tor: {node.tor.error}")
+                await node.stop()
+                return
+            await asyncio.sleep(1)
+        host_port = node.host.onion_addr[len("onion:"):]
+        print(f"Para usarlo como arranque:  {b32(node.host.peer_id)}@{host_port}")
+    else:
+        print(f"Para usarlo como arranque:  {b32(node.host.peer_id)}@<IP pública>:{node.host.listen_port}")
     for room_id in args.seed:
         info = await node.watch(room_id, args.quality)
         print(f"Repitiendo la sala {info['room_id'][:8]} ({info['rendition']})")

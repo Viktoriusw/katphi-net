@@ -4,13 +4,16 @@ Televisión en directo **P2P sin servidor central**. Quien emite usa OBS contra 
 RTMP local. Quien mira recibe el vídeo de otros espectadores a través de una malla P2P. Todo
 el vídeo, los anuncios de sala y la moderación van firmados con la clave de la sala.
 
+**Toda la red funciona sobre Tor: ningún usuario conoce la IP de otro.** Cada nodo es un
+servicio onion y se conecta a los demás solo a través de Tor.
+
 > Repositorio privado. El plugin **no** se publica en `katphi-browser` (público): se
 > distribuye desde la tienda de plugins con licencia.
 
 ## Arquitectura
 
-Tres redes lógicas sobre un mismo host P2P (Python puro + `cryptography`, sin binarios
-externos):
+Tres redes lógicas sobre un mismo host P2P (Python puro + `cryptography`; el único binario
+externo es `tor`):
 
 | Red | Implementación | Ficheros |
 |---|---|---|
@@ -24,6 +27,19 @@ Capa de transporte (`core/host.py`, `core/secure.py`, `core/relay.py`, `core/dis
 - Una conexión por pareja de nodos, multiplexada. Los mensajes de control tienen prioridad sobre los datos, y un limitador de subida controla el tráfico.
 - Identify (sirve de STUN) y AutoNAT. Relay de circuitos con control de flujo por créditos. Hole punching TCP (DCUtR) y UPnP IGD.
 - Entrada a la red: peers recordados, nodos de arranque, semillas DNS y multicast en LAN.
+
+### Red Tor (por defecto: `network = "tor"`)
+
+`core/tor.py` habla con Tor por su protocolo de control y por SOCKS5, sin dependencias externas.
+
+- El plugin lanza **su propio proceso `tor`**, con carpeta y puertos propios, independiente del Tor del navegador. Busca el binario en el sistema, en la ruta configurada o en `katphi_tv/bin/`.
+- Publica el puerto P2P (escuchando solo en 127.0.0.1) como **servicio onion v3**. Las direcciones son `onion:<56 caracteres>.onion:47100`.
+- Todas las conexiones salientes van por el SOCKS5 de Tor, con circuitos aislados por destino. Entre dos usuarios hay 6 saltos de Tor y nadie ve las dos IPs a la vez.
+- **Nunca se anuncia ni se guarda una IP**: ni en el directorio, ni en la DHT, ni en identify, ni en el peerstore. El nodo se niega a conectar a direcciones `tcp:`.
+- Se desactiva todo lo que revela IPs: relay propio, AutoNAT, hole punching, UPnP, multicast en LAN y semillas DNS.
+- El **ID de nodo y la dirección onion son nuevos en cada sesión**: no se puede seguir a la misma máquina entre sesiones ni entre salas. La identidad de chat (`user.key`) sí se conserva.
+- Los tiempos de espera se multiplican por 4. Con calidad automática se elige la calidad baja si existe, porque un circuito Tor da pocos Mbps.
+- El modo `network = "clear"` (TCP directo, con relay, hole punching y UPnP) queda para pruebas y redes locales. Las dos redes no se mezclan.
 
 Ingesta (`core/media/`):
 
@@ -87,21 +103,25 @@ cd ../katphi-browser && KATPHI_DEV=1 python3 main.py
 
 ## Puertas de la red (hay que desplegarlas)
 
-Sin servidor central, pero el primer contacto necesita nodos conocidos. Los valores por
-defecto (`core/config.py`) apuntan a:
-
-- `tv-boot1.katphi.com:47100` y `tv-boot2.katphi.com:47100` (nodos de arranque)
-- `tv-seeds.katphi.com` (semilla DNS: registros A/AAAA con más nodos)
-
-**Esos nombres aún no existen.** En uno o más servidores con IP pública:
+Sin servidor central, pero el primer contacto necesita nodos conocidos. En la red Tor son
+direcciones onion, y la lista por defecto (`DEFAULT_BOOTSTRAP` en `core/config.py`) **está
+vacía hasta que despliegues los primeros nodos**. En cualquier servidor con Tor instalado
+(no hace falta IP pública ni abrir puertos):
 
 ```bash
-python3 tools/katphi_tv_node.py --port 47100 --data /var/lib/katphi-tv
+python3 tools/katphi_tv_node.py --data /var/lib/katphi-tv
+# → Para usarlo como arranque:  <id>@<56 caracteres>.onion:47100
 ```
 
-Abre el puerto TCP 47100 y crea los registros DNS. Estos nodos hacen de DHT, relay y
-directorio. Cualquier usuario puede ejecutar uno y añadirlo en Ajustes → Nodos de arranque.
-También pueden repetir una sala para aportar subida: `--seed <ID de sala>`.
+El nodo sin interfaz usa identidad y dirección onion **persistentes**, para que la puerta de
+entrada no cambie. Añade esa línea a `DEFAULT_BOOTSTRAP`, o cada usuario puede ponerla en
+Ajustes → Nodos de arranque. Estos nodos hacen de DHT y directorio, y pueden repetir una sala
+para aportar subida: `--seed <ID de sala>`.
+
+**Tor en los equipos de los usuarios:** en Linux y macOS basta con el paquete `tor`. En
+Windows hace falta `tor.exe`: puedes incluir el *Tor Expert Bundle* en el ZIP del plugin,
+en `katphi_tv/bin/tor.exe`, que se busca antes que el del sistema. También se puede indicar
+en Ajustes un Tor ya en marcha (su puerto de control).
 
 ## OBS
 
@@ -124,13 +144,17 @@ KATPHI_BROWSER_DIR=../katphi-browser python3 -m pytest
 | `test_katphi_tv_core.py` | Cifrado, host, DHT, pubsub, relay/NAT, directorio con prueba de trabajo, chat/moderación, listas de bloqueo. |
 | `test_katphi_tv_media.py` | AMF0, SPS, Enhanced RTMP, fMP4, trozos firmados. Ingesta real con ffmpeg: H.264/AAC, HEVC y entrada a mitad de emisión. |
 | `test_katphi_tv_network.py` | OBS (ffmpeg) → emisor con subida limitada → 7 espectadores + 1 detrás de NAT. Se forma el árbol de 2 saltos, funciona el chat y el vídeo decodifica sin errores desde el espectador NAT. Un nodo que altera el vídeo queda bloqueado. |
+| `test_katphi_tv_tor.py` | Con Tor simulado: directo completo de 5 nodos solo por direcciones `.onion`, sin ningún intento de conexión a IPs y sin ninguna IP en directorio, DHT, peerstore ni conexiones. Con una **red Tor privada real** (3 autoridades y 3 relays locales, `tests/tornet.py`): directo de OBS a 2 espectadores por servicios onion de verdad, y el vídeo decodifica. Se salta si no hay `tor` (o con `KATPHI_SKIP_TORNET=1`). |
 | `test_katphi_tv_ui.py` | El plugin se monta en una ventana tipo navegador. Crea una sala y emite. El reproductor QtMultimedia muestra más de 6 s seguidos sin cortes y el chat funciona. Necesita `katphi-browser`. |
 
 ## Límites conocidos
 
-- **Latencia**: unos 5–10 s según el número de saltos y el búfer de QtMultimedia. Twitch ronda los 2–5 s.
-- **Hole punching TCP**: solo en Linux y macOS. En Windows se usa siempre relay.
-- **NAT simétrico**: cuando el hole punching falla, la conexión se queda en relay (más latencia).
-- **Ancho de banda**: lo aportan los espectadores. Con muchos espectadores de poca subida, la sala depende de los super-peers y de los nodos repetidores.
-- **Privacidad**: los peers ven la IP de los demás. El *modo privacidad* lo enruta todo por relays, a costa de latencia.
+- **Latencia y ancho de banda en Tor**:
+  - Cada conexión pasa por 6 saltos de Tor y un circuito da pocos Mbps.
+  - Arrancar Tor y publicar el servicio onion lleva de unos segundos a un minuto.
+  - Entrar en una sala tarda más que por TCP directo, porque cada vecino nuevo requiere un circuito.
+  - Para directos en Tor conviene la calidad baja (unos 1 Mbps).
+- **Carga sobre la red Tor**: el vídeo usa la red de voluntarios de Tor. Con muchos usuarios conviene limitar el bitrate.
+- **Listas de bloqueo por URL**: se descargan directamente, no por Tor. Las ve el servidor de la lista, no los usuarios.
+- **Ancho de banda de la malla**: lo aportan los espectadores. Con muchos espectadores de poca subida, la sala depende de los super-peers y de los nodos repetidores.
 - **Contenido**: no hay moderación central. Hay filtros locales, listas comunitarias firmadas y salas bloqueadas que no se reenvían. Conviene revisar el aspecto legal antes de lanzar.

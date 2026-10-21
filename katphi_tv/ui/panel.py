@@ -449,7 +449,8 @@ class KatphiTVPanel(KatphiPanelBase):
         g = QGroupBox("Este nodo")
         self.net_form = QFormLayout(g)
         self.net_labels = {}
-        for key, label in (("node_id", "ID del nodo"), ("connections", "Conexiones"),
+        for key, label in (("tor", "Red Tor"), ("node_id", "ID del nodo"),
+                           ("connections", "Conexiones"),
                            ("dht_peers", "Nodos en la DHT"), ("reach", "Desde Internet"),
                            ("relay", "Relay"), ("super_peer", "Super-peer"),
                            ("traffic", "Tráfico"), ("rooms_online", "Salas en la red")):
@@ -493,6 +494,40 @@ class KatphiTVPanel(KatphiPanelBase):
         rel = st.get("relayed_connections", 0)
         L["connections"].setText(f"{st.get('connections', 0)}" + (f" ({rel} vía relay)" if rel else ""))
         L["dht_peers"].setText(str(st.get("dht_peers", 0)))
+        tor = st.get("tor")
+        for key in ("reach", "relay"):
+            self.net_form.setRowVisible(L[key], not tor)
+        self.net_form.setRowVisible(L["tor"], bool(tor))
+        if tor:
+            L["tor"].setText(self._tor_text(tor, st.get("onion")))
+            L["tor"].setToolTip(st.get("onion") or "")
+        else:
+            self._clear_status(st)
+        L["super_peer"].setText("Sí" if st.get("super_peer") else "No")
+        L["traffic"].setText(f"↓ {fmt_kbps(st.get('rx_kbps'))} · ↑ {fmt_kbps(st.get('tx_kbps'))}")
+        L["rooms_online"].setText(str(st.get("rooms_online", 0)))
+        if not self.upload_spin.hasFocus() and not getattr(self, "_upload_set", False):
+            self.upload_spin.setValue(int(st.get("upload_limit_kbps", 0)))
+            self._upload_set = True
+        if hasattr(self, "own_box"):
+            self._render_own()
+        self._render_rooms_info_only()
+
+    @staticmethod
+    def _tor_text(tor: dict, onion: Optional[str]) -> str:
+        state = tor.get("state")
+        if state == "ready":
+            return "Conectado · nadie en la red conoce tu IP"
+        if state == "error":
+            return f"Error: {tor.get('error', '')}"
+        if state == "publishing":
+            return "Publicando tu dirección onion…"
+        if state in ("starting", "bootstrapping"):
+            return f"Conectando a Tor… {tor.get('progress', 0)} %"
+        return "Parado"
+
+    def _clear_status(self, st: dict) -> None:
+        L = self.net_labels
         reach = st.get("reachable")
         ip = st.get("public_ip") or "desconocida"
         txt = {True: f"Sí ({ip}:{st.get('listen_port')})", False: f"No, detrás de NAT ({ip})",
@@ -506,19 +541,19 @@ class KatphiTVPanel(KatphiPanelBase):
             L["relay"].setText(f"Ofreciendo relay · {st.get('relay_circuits', 0)} circuitos activos")
         else:
             L["relay"].setText("No hace falta" if reach is None else "Buscando relay…")
-        L["super_peer"].setText("Sí" if st.get("super_peer") else "No")
-        L["traffic"].setText(f"↓ {fmt_kbps(st.get('rx_kbps'))} · ↑ {fmt_kbps(st.get('tx_kbps'))}")
-        L["rooms_online"].setText(str(st.get("rooms_online", 0)))
-        if not self.upload_spin.hasFocus() and not getattr(self, "_upload_set", False):
-            self.upload_spin.setValue(int(st.get("upload_limit_kbps", 0)))
-            self._upload_set = True
-        if hasattr(self, "own_box"):
-            self._render_own()
-        self._render_rooms_info_only()
 
     def _render_rooms_info_only(self) -> None:
         if self.bridge.ready and not self._rooms and hasattr(self, "rooms_info"):
-            n = (self.bridge.last_status or {}).get("connections", 0)
+            st = self.bridge.last_status or {}
+            tor = st.get("tor")
+            if tor and tor.get("state") == "error":
+                self.rooms_info.setText(f"No se puede conectar a Tor: {esc(tor.get('error'))}\n"
+                                        f"{esc(tor.get('help', ''))}")
+                return
+            if tor and tor.get("state") != "ready":
+                self.rooms_info.setText(self._tor_text(tor, None) + " (puede tardar un minuto)")
+                return
+            n = st.get("connections", 0)
             if n == 0:
                 self.rooms_info.setText("Buscando nodos de la red P2P… Si tarda, revisa los nodos "
                                         "de arranque en Ajustes.")
@@ -572,7 +607,14 @@ class KatphiTVPanel(KatphiPanelBase):
 
         g = QGroupBox("Red")
         f = QFormLayout(g)
-        self.s_privacy = QCheckBox("Modo privacidad: no mostrar mi IP (todo por relays, más latencia)")
+        self.s_tor_info = self._muted(
+            "Katphi TV funciona sobre la red Tor: tu nodo es un servicio onion y te conectas a "
+            "los demás a través de Tor. Nadie en la red, ni otros usuarios, conoce tu IP. "
+            "A cambio hay más retraso respecto al directo y menos ancho de banda por conexión.")
+        self.s_tor_binary = QLineEdit()
+        self.s_tor_binary.setPlaceholderText("vacío = buscar «tor» en el sistema")
+        self.s_tor_control = QLineEdit()
+        self.s_tor_control.setPlaceholderText("opcional: 127.0.0.1:9051 de un Tor ya en marcha")
         self.s_relay = QCheckBox("Hacer de relay para nodos detrás de NAT")
         self.s_upnp = QCheckBox("Abrir el puerto en el router con UPnP")
         self.s_lan = QCheckBox("Buscar nodos en la red local")
@@ -584,13 +626,17 @@ class KatphiTVPanel(KatphiPanelBase):
         self.s_rtmp_port = QSpinBox()
         self.s_rtmp_port.setRange(0, 65535)
         self.s_boot = QPlainTextEdit()
-        self.s_boot.setPlaceholderText("host:puerto o id@host:puerto, uno por línea")
+        self.s_boot.setPlaceholderText("id@xxxx.onion:47100, uno por línea")
         self.s_boot.setFixedHeight(70)
-        for cb in (self.s_privacy, self.s_relay, self.s_upnp, self.s_lan):
+        self.net_settings_form = f
+        f.addRow("", self.s_tor_info)
+        f.addRow("Programa tor", self.s_tor_binary)
+        f.addRow("Tor existente", self.s_tor_control)
+        for cb in (self.s_relay, self.s_upnp, self.s_lan):
             cb.setStyleSheet("QCheckBox { padding: 2px 0; }")
             f.addRow("", cb)
         f.addRow("Super-peer", self.s_super)
-        f.addRow("Puerto P2P (TCP)", self.s_port)
+        f.addRow("Puerto P2P", self.s_port)
         f.addRow("Puerto RTMP (OBS)", self.s_rtmp_port)
         f.addRow("Nodos de arranque", self.s_boot)
         v.addWidget(g)
@@ -632,7 +678,14 @@ class KatphiTVPanel(KatphiPanelBase):
         self.s_nsfw.setChecked(s.get("hide_nsfw", True))
         self.s_keywords.setText(", ".join(s.get("blocked_keywords", [])))
         self.s_lists.setPlainText("\n".join(s.get("blocklists", [])))
-        self.s_privacy.setChecked(s.get("privacy_relay_only", False))
+        self.s_tor_binary.setText(s.get("tor_binary", ""))
+        self.s_tor_control.setText(s.get("tor_control", ""))
+        tor = s.get("network", "tor") == "tor"
+        f = self.net_settings_form
+        for w in (self.s_tor_info, self.s_tor_binary, self.s_tor_control):
+            f.setRowVisible(w, tor)
+        for w in (self.s_relay, self.s_upnp, self.s_lan):
+            f.setRowVisible(w, not tor)
         self.s_relay.setChecked(s.get("relay_enabled", True))
         self.s_upnp.setChecked(s.get("upnp", True))
         self.s_lan.setChecked(s.get("lan_discovery", True))
@@ -656,7 +709,8 @@ class KatphiTVPanel(KatphiPanelBase):
             "hide_nsfw": self.s_nsfw.isChecked(),
             "blocked_keywords": [k.strip() for k in self.s_keywords.text().split(",") if k.strip()],
             "blocklists": [x.strip() for x in self.s_lists.toPlainText().splitlines() if x.strip()],
-            "privacy_relay_only": self.s_privacy.isChecked(),
+            "tor_binary": self.s_tor_binary.text().strip(),
+            "tor_control": self.s_tor_control.text().strip(),
             "relay_enabled": self.s_relay.isChecked(),
             "upnp": self.s_upnp.isChecked(),
             "lan_discovery": self.s_lan.isChecked(),

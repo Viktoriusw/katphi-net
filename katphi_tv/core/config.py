@@ -11,13 +11,11 @@ from typing import List
 
 logger = logging.getLogger(__name__)
 
-# Puertas de entrada comunitarias. Cualquiera puede ejecutar un nodo de
-# arranque (core/headless.py) y añadirlo aquí o publicarlo en la semilla DNS.
-DEFAULT_BOOTSTRAP: List[str] = [
-    "tv-boot1.katphi.com:47100",
-    "tv-boot2.katphi.com:47100",
-]
-DEFAULT_DNS_SEEDS: List[str] = ["tv-seeds.katphi.com:47100"]
+# Puertas de entrada de la red: direcciones onion (``id@xxxx.onion:47100``) de
+# nodos ejecutando core/headless.py. Cualquiera puede montar una y añadirla en
+# Ajustes; la lista oficial se rellena al desplegar los nodos de Katphi.
+DEFAULT_BOOTSTRAP: List[str] = []
+DEFAULT_DNS_SEEDS: List[str] = []      # solo red "clear" (en Tor no se resuelve DNS)
 
 
 def default_data_dir() -> Path:
@@ -33,6 +31,14 @@ def default_data_dir() -> Path:
 @dataclass
 class Settings:
     # Red
+    # "tor": nadie conoce la IP de nadie (servicio onion + SOCKS de Tor).
+    # "clear": TCP directo (solo para pruebas y redes locales).
+    network: str = "tor"
+    tor_binary: str = ""              # vacío = buscar "tor" en el sistema
+    tor_control: str = ""             # "127.0.0.1:9051" para usar un Tor ya en marcha
+    tor_control_password: str = ""
+    tor_config: dict = field(default_factory=dict)   # opciones extra de torrc
+    persistent_identity: bool = False  # misma dirección onion/ID de nodo entre sesiones
     listen_host: str = "0.0.0.0"
     listen_port: int = 47100
     upload_kbps: int = 6000           # límite de subida (0 = sin límite)
@@ -40,7 +46,6 @@ class Settings:
     upnp: bool = True
     lan_discovery: bool = True
     hole_punching: bool = True
-    privacy_relay_only: bool = False  # no revelar la IP: todo por relays
     super_peer: str = "auto"          # auto | on | off
     max_connections: int = 160
     bootstrap: List[str] = field(default_factory=lambda: list(DEFAULT_BOOTSTRAP))
@@ -54,7 +59,7 @@ class Settings:
     low_quality_kbps: int = 900
     # Reproducción
     http_port: int = 0
-    default_quality: str = "auto"     # auto | src | low
+    default_quality: str = "auto"     # auto | src | low (en Tor, auto prefiere la baja)
     # Chat
     nickname: str = ""
     # Filtros

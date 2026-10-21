@@ -36,7 +36,7 @@ def test_plugin_emitir_y_ver(tmp_path, monkeypatch):
     data = tmp_path / "Katphi" / "katphi_tv"
     data.mkdir(parents=True)
     (data / "settings.json").write_text(json.dumps({
-        "bootstrap": [], "dns_seeds": [], "upnp": False, "lan_discovery": False,
+        "network": "clear", "bootstrap": [], "dns_seeds": [], "upnp": False, "lan_discovery": False,
         "listen_port": 0, "rtmp_port": 0, "low_quality": False}))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     monkeypatch.setenv("APPDATA", str(tmp_path))

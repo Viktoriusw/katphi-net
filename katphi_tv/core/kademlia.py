@@ -128,7 +128,7 @@ class DHT:
         if caps.get("dht") is False:
             return False
         listen = conn.info.get("listen", [])
-        return any(a.startswith("tcp:") for a in listen) or any(a.startswith("relay:") for a in listen)
+        return any(a.startswith(("tcp:", "relay:", "onion:")) for a in listen)
 
     def _on_connected(self, conn: Connection) -> None:
         if self._is_server(conn):
@@ -238,8 +238,9 @@ class DHT:
 
     async def _query(self, peer_id: bytes, header: dict) -> Optional[Tuple[dict, bytes]]:
         try:
-            conn = await self.host.connect(peer_id, timeout=QUERY_TIMEOUT)
-            return await conn.request(header, timeout=QUERY_TIMEOUT)
+            t = QUERY_TIMEOUT * self.host.timeout_scale
+            conn = await self.host.connect(peer_id, timeout=t)
+            return await conn.request(header, timeout=t)
         except Exception as e:
             logger.debug("Consulta DHT a %s fallida: %s", b64(peer_id)[:8], e)
             if self.host.get(peer_id) is None:
@@ -328,8 +329,9 @@ class DHT:
 
         async def put_one(pid):
             try:
-                conn = await self.host.connect(pid, timeout=QUERY_TIMEOUT)
-                h, _ = await conn.request(header, body, timeout=QUERY_TIMEOUT)
+                t = QUERY_TIMEOUT * self.host.timeout_scale
+                conn = await self.host.connect(pid, timeout=t)
+                h, _ = await conn.request(header, body, timeout=t)
                 return bool(h.get("ok"))
             except Exception:
                 return False

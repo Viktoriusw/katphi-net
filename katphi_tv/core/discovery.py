@@ -37,11 +37,18 @@ DEFAULT_PORT = 47100
 
 
 def parse_bootstrap(entry: str) -> Tuple[Optional[bytes], str]:
+    """``host:puerto``, ``xxxx.onion:puerto`` o ``id@...``."""
     entry = entry.strip()
     peer_id = None
     if "@" in entry:
         pid_text, entry = entry.split("@", 1)
         peer_id = parse_key(pid_text)
+    bare = entry.split(":", 1)[1] if entry.startswith(("tcp:", "onion:")) else entry
+    if bare.rpartition(":")[0].endswith(".onion"):
+        host, _, port = bare.rpartition(":")
+        addr = wire.onion_addr(host, int(port))
+        wire.parse_onion_addr(addr)
+        return peer_id, addr
     if not entry.startswith("tcp:"):
         entry = "tcp:" + entry
     host, port = wire.parse_tcp_addr(entry)
@@ -153,18 +160,22 @@ class Discovery:
         """Conecta con nodos conocidos/configurados. Devuelve cuántos respondieron."""
         attempts = []
         for info in self.host.peerstore.candidates(8, exclude=self.host.connections):
-            attempts.append(self.host.connect(info.peer_id, timeout=8))
+            attempts.append(self.host.connect(info.peer_id))
         for entry in self.bootstrap_entries:
             try:
                 pid, addr = parse_bootstrap(entry)
             except Exception:
                 logger.warning("Nodo de arranque no válido: %s", entry)
                 continue
+            if self.host.tor_only and not addr.startswith("onion:"):
+                logger.warning("Red Tor: se ignora el nodo de arranque no onion %s", entry)
+                continue
             if pid and self.host.get(pid):
                 continue
             attempts.append(self.host.connect(pid, [addr]) if pid else self.host.dial_tcp(addr))
-        for addr in await self._resolve_seeds():
-            attempts.append(self.host.dial_tcp(addr))
+        if not self.host.tor_only:
+            for addr in await self._resolve_seeds():
+                attempts.append(self.host.dial_tcp(addr))
         if self.lan:
             self.lan.beacon()
         if not attempts:
@@ -206,7 +217,7 @@ class Discovery:
         pool = [p for p in self.dht.table.all() if p not in connected]
         pool += [p.peer_id for p in self.host.peerstore.candidates(missing * 2, exclude=connected)]
         random.shuffle(pool)
-        tasks = [self.host.connect(pid, timeout=8) for pid in dict.fromkeys(pool).keys()][:missing]
+        tasks = [self.host.connect(pid) for pid in dict.fromkeys(pool).keys()][:missing]
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
 

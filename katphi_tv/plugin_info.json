@@ -3,7 +3,7 @@
   "name": "Katphi TV",
   "version": "1.0.0",
   "author": "Katphi Team",
-  "description": "Televisión en directo P2P sin servidor central: emite con OBS y mira las salas de otros usuarios. El vídeo se reparte entre los propios espectadores.",
+  "description": "Televisión en directo P2P sobre la red Tor, sin servidor central: emite con OBS y mira las salas de otros usuarios sin que nadie conozca tu IP.",
   "premium": true,
   "trial_days": 7,
   "category": "network",
@@ -15,18 +15,21 @@
     "video"
   ],
   "features": [
+    "Red Tor: cada nodo es un servicio onion y ningún usuario conoce la IP de otro",
     "Directorio de salas descentralizado (GossipSub + DHT Kademlia)",
     "Emisión desde OBS por RTMP local, sin recodificar (H.264, HEVC, AV1)",
     "Malla P2P push-pull con super-peers y tit-for-tat",
     "Vídeo firmado con la clave de la sala",
     "Chat por sala con moderación firmada",
-    "NAT: UPnP, relays y hole punching",
     "Calidad baja opcional con ffmpeg"
   ],
   "requirements": {
     "min_browser_version": "3.5.0",
     "dependencies": [
       "cryptography"
+    ],
+    "system": [
+      "tor"
     ]
   },
   "permissions": [

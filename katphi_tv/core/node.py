@@ -45,6 +45,7 @@ from .pubsub import PubSub
 from .relay import HolePuncher, RelayClient, RelayService
 from .stream.piece import InitRecord, Piece
 from .stream.swarm import Swarm, SwarmService
+from .tor import TorService, install_help
 from .upnp import PortMapping
 
 logger = logging.getLogger(__name__)
@@ -273,7 +274,13 @@ class TVNode:
             settings._path = self.data_dir / "settings.json"
         self.enable_rtmp = enable_rtmp
         self.enable_http = enable_http
-        self.node_key = KeyPair.load_or_create(self.data_dir / "node.key")
+        self.tor_mode = self.settings.network == "tor"
+        if self.tor_mode and not self.settings.persistent_identity:
+            # ID de nodo nuevo en cada sesión: no se puede seguir a la misma
+            # máquina entre sesiones ni entre salas
+            self.node_key = KeyPair()
+        else:
+            self.node_key = KeyPair.load_or_create(self.data_dir / "node.key")
         self.user_key = KeyPair.load_or_create(self.data_dir / "user.key")
         self.listeners: List[Callable[[str, object], None]] = []
         self.rooms: Dict[str, OwnedRoom] = {}
@@ -282,6 +289,7 @@ class TVNode:
         self.watching: Dict[str, Dict[str, Swarm]] = {}
         self._watch_locks: Dict[str, asyncio.Lock] = {}
         self.upnp = PortMapping()
+        self.tor: Optional[TorService] = None
         self.started = False
         self._tasks: List[asyncio.Task] = []
         self._rooms_dirty: Optional[asyncio.TimerHandle] = None
@@ -290,18 +298,31 @@ class TVNode:
 
     def _build(self) -> None:
         s = self.settings
-        self.peerstore = Peerstore(self.data_dir / "peers.json")
-        self.host = Host(self.node_key, listen_host=s.listen_host, listen_port=s.listen_port,
+        tor = self.tor_mode
+        # En la red Tor los peers recordados son direcciones onion; si la
+        # identidad es efímera, también lo son las de la sesión anterior
+        self.peerstore = Peerstore(self.data_dir / ("peers_tor.json" if tor else "peers.json"))
+        self.host = Host(self.node_key,
+                         listen_host="127.0.0.1" if tor else s.listen_host,
+                         listen_port=0 if tor else s.listen_port,
                          peerstore=self.peerstore, upload_kbps=s.upload_kbps,
                          max_connections=s.max_connections,
                          announce_loopback=s.announce_loopback)
-        self.host.hide_direct_addrs = s.privacy_relay_only
+        if tor:
+            self.host.tor_only = True
+            self.host.timeout_scale = 4.0
+            self.tor = TorService(self.data_dir, binary=s.tor_binary, control=s.tor_control,
+                                  control_password=s.tor_control_password,
+                                  extra_config=s.tor_config,
+                                  key_file=(self.data_dir / "onion.key"
+                                            if s.persistent_identity else None))
         self.host.caps_fn = self._caps
         self.dht = DHT(self.host)
         self.pubsub = PubSub(self.host)
-        self.relay_service = RelayService(self.host, enabled=s.relay_enabled)
+        # Relay, hole punching, UPnP y LAN revelan IPs: fuera en la red Tor
+        self.relay_service = RelayService(self.host, enabled=s.relay_enabled and not tor)
         self.relay_client = RelayClient(self.host, self.relay_service)
-        self.puncher = HolePuncher(self.host, enabled=s.hole_punching and not s.privacy_relay_only)
+        self.puncher = HolePuncher(self.host, enabled=s.hole_punching and not tor)
         self.blocklist = Blocklist(s)
         self.directory = Directory(self.host, self.pubsub, self.dht,
                                    is_blocked=lambda ann: not self.blocklist.should_relay(ann))
@@ -314,8 +335,8 @@ class TVNode:
         self.swarms = SwarmService(self.host, self.dht, upload_kbps=s.upload_kbps,
                                    super_peer_mode=s.super_peer)
         self.discovery = Discovery(self.host, self.dht, bootstrap=s.bootstrap,
-                                   dns_seeds=s.dns_seeds,
-                                   lan=s.lan_discovery and not s.privacy_relay_only)
+                                   dns_seeds=[] if tor else s.dns_seeds,
+                                   lan=s.lan_discovery and not tor)
         self.rtmp = RtmpServer(self._authorize, host=s.rtmp_host, port=s.rtmp_port)
         self.http = HttpServer(self, port=s.http_port)
 
@@ -361,7 +382,11 @@ class TVNode:
                 await self.rtmp.start()
         if self.enable_http:
             await self.http.start()
-        await self.discovery.start()
+        if self.tor_mode:
+            # Tor tarda en conectar: no se bloquea el arranque
+            self._tasks.append(self.host.spawn(self._start_tor()))
+        else:
+            await self.discovery.start()
         self._tasks.append(self.host.spawn(self._network_maintenance()))
         self._tasks.append(self.host.spawn(self._status_loop()))
         self.started = True
@@ -384,14 +409,37 @@ class TVNode:
         await self.http.stop()
         self.peerstore.save()
         await self.host.stop()
+        if self.tor is not None:
+            await self.tor.stop()
         if self.upnp.external_port:
             await asyncio.get_running_loop().run_in_executor(None, self.upnp.unmap)
         self.started = False
 
+    async def _start_tor(self) -> None:
+        port = self.settings.listen_port or 47100
+        try:
+            onion = await self.tor.start(self.host.listen_port, port,
+                                         on_progress=lambda: self.emit("status", self.status()))
+        except Exception as e:
+            logger.error("Katphi TV no puede usar Tor: %s", e)
+            self.emit("status", self.status())
+            return
+        self.host.tor_socks = self.tor.socks
+        self.host.onion_addr = wire.onion_addr(onion, port)
+        self.host.reachable = True          # un servicio onion siempre es alcanzable
+        self.host.push_identify()
+        await self.discovery.start()
+        self.emit("status", self.status())
+
     async def _network_maintenance(self) -> None:
         loop = asyncio.get_running_loop()
         s = self.settings
-        if s.upnp and self.host.listen_enabled and not s.privacy_relay_only:
+        if self.tor_mode:
+            loop.run_in_executor(None, self.blocklist.refresh)
+            while True:
+                await asyncio.sleep(300)
+                self.peerstore.save()
+        if s.upnp and self.host.listen_enabled:
             mapped = await loop.run_in_executor(None, self.upnp.map, self.host.listen_port)
             if mapped:
                 ip, port = mapped
@@ -406,7 +454,7 @@ class TVNode:
             try:
                 if self.host.connections and (tick <= 3 or tick % 20 == 0 or self.host.reachable is None):
                     await self.host.check_reachability()
-                want = self.settings.privacy_relay_only or self.host.reachable is False or (
+                want = self.host.reachable is False or (
                     self.host.reachable is None and tick >= 3 and not self.host.public_ip)
                 self.relay_client.want_reservations = bool(want)
                 if tick % 10 == 0:
@@ -427,6 +475,9 @@ class TVNode:
         h = self.host
         return {
             "version": VERSION,
+            "network": self.settings.network,
+            "tor": dict(self.tor.info(), help=install_help()) if self.tor else None,
+            "onion": h.onion_addr,
             "node_id": b32(h.peer_id),
             "user_id": b32(self.user_key.public),
             "nickname": self.chat.nick,
@@ -454,7 +505,11 @@ class TVNode:
     def peers(self) -> List[dict]:
         out = []
         for c in self.host.connections.values():
-            out.append({"id": c.short, "addr": c.remote or "relay", "relayed": c.relayed,
+            addr = c.remote or "relay"
+            if self.tor_mode:
+                onion = next((a for a in c.info.get("listen", []) if a.startswith("onion:")), "")
+                addr = (onion[6:22] + "….onion") if onion else "Tor"
+            out.append({"id": c.short, "addr": addr, "relayed": c.relayed,
                         "outbound": c.outbound, "agent": c.info.get("agent", ""),
                         "super": bool(c.caps.get("sp")), "reach": bool(c.caps.get("reach")),
                         "rx_kbps": round(c.rx.rate * 8 / 1000),
@@ -621,6 +676,8 @@ class TVNode:
         if quality in ("src", "low") and (quality in rends or not rends):
             return quality
         if "low" in rends and "src" in rends:
+            if self.tor_mode:
+                return "low"        # el ancho de banda de un circuito Tor es limitado
             up = self.settings.upload_kbps
             src_kbps = int(rends["src"].get("kbps") or 0)
             if 0 < up < max(src_kbps, 1500):
