@@ -1,10 +1,7 @@
 #!/usr/bin/env python3
 """
-Katphi TV — televisión en directo P2P, sin servidor central.
-
-El emisor usa OBS contra un servidor RTMP local; los espectadores reciben el
-vídeo de otros espectadores a través de una malla P2P (DHT Kademlia,
-GossipSub y relays). Todo el vídeo va firmado con la clave de la sala.
+Katphi Net — red privada P2P sobre Tor: TV en directo, mensajería, bóveda
+cifrada e intercambio de archivos, sin servidor central.
 
 Arquitectura en ``core/`` (sin Qt, también usable sin interfaz con
 ``core/headless.py``) e interfaz en ``ui/``. Ver README.md.
@@ -35,17 +32,18 @@ class KatphiTVPlugin(PluginBase):
         super().__init__()
         self.browser = None
         self.bridge = None
-        self.panel = None
+        self.panel = None           # sin panel lateral: el botón abre la ventana
+        self.window = None
         self.sidebar_action = None
         self.players = {}
 
     def get_metadata(self) -> PluginMetadata:
         return PluginMetadata(
             id=PLUGIN_ID,
-            name="Katphi TV",
+            name="Katphi Net",
             version=PLUGIN_VERSION,
             author="Katphi Team",
-            description="Televisión en directo P2P: emite con OBS y mira salas sin servidor central.",
+            description="Red privada P2P sobre Tor: TV en directo, mensajería, bóveda cifrada y archivos.",
             min_browser_version="3.5.0",
             dependencies=["cryptography"],
             permissions=["network_access", "ui_modification", "clipboard"],
@@ -56,12 +54,9 @@ class KatphiTVPlugin(PluginBase):
     def initialize(self, browser_instance) -> bool:
         try:
             from .ui.bridge import NodeBridge
-            from .ui.panel import KatphiTVPanel
 
             self.browser = browser_instance
             self.bridge = NodeBridge()
-            self.panel = KatphiTVPanel(self.bridge, self.open_player)
-            self.panel.set_close_callback(self._hide_panel)
             self.sidebar_action = self._make_action()
             app = QApplication.instance()
             if app is not None:
@@ -88,11 +83,11 @@ class KatphiTVPlugin(PluginBase):
             icon = build_strip_icon(ICON_PATH, color, size)
         except Exception:
             icon = QIcon(ICON_PATH)
-        action = QAction(icon, "Katphi TV", self.browser)
-        action.setToolTip("Katphi TV — directos P2P")
+        action = QAction(icon, "Katphi Net", self.browser)
+        action.setToolTip("Katphi Net: TV, mensajes y bóveda cifrada")
         # El navegador re-tiñe los iconos del sidebar con el tema usando esta ruta
         action.setProperty("strip_icon_path", ICON_PATH)
-        action.triggered.connect(self.toggle_panel)
+        action.triggered.connect(self.open_window)
         return action
 
     # ── Interfaz con el navegador ────────────────────────────────────────
@@ -103,19 +98,16 @@ class KatphiTVPlugin(PluginBase):
     def get_sidebar_action(self):
         return self.sidebar_action
 
-    def toggle_panel(self) -> None:
-        b = self.browser
-        if b is None or self.panel is None:
-            return
-        stack = getattr(b, "advanced_panel_stack", None)
-        if stack is not None and stack.currentWidget() is self.panel and stack.isVisible():
-            self._hide_panel()
-        else:
-            b.show_advanced_panel(self.panel)
+    def open_window(self, page: str = "") -> None:
+        from .ui.app import KatphiNetWindow
 
-    def _hide_panel(self) -> None:
-        if self.browser is not None and hasattr(self.browser, "hide_advanced_panel"):
-            self.browser.hide_advanced_panel()
+        if self.window is None:
+            self.window = KatphiNetWindow(self.bridge, self.open_player, self.open_url_in_tab)
+        if page:
+            self.window.show_page(page)
+        self.window.show()
+        self.window.raise_()
+        self.window.activateWindow()
 
     def open_url_in_tab(self, url: str) -> None:
         tm = getattr(self.browser, "tab_manager", None)
@@ -147,17 +139,14 @@ class KatphiTVPlugin(PluginBase):
             for win in list(self.players.values()):
                 win.close()
             self.players.clear()
+            if self.window is not None:
+                self.window.close()
+                self.window.deleteLater()
+                self.window = None
             if self.bridge is not None:
                 self.bridge.stop()
                 self.bridge = None
             b = self.browser
-            if b is not None and self.panel is not None:
-                stack = getattr(b, "advanced_panel_stack", None)
-                if stack is not None and stack.indexOf(self.panel) >= 0:
-                    if stack.currentWidget() is self.panel and stack.isVisible():
-                        self._hide_panel()
-                    stack.removeWidget(self.panel)
-                self.panel.deleteLater()
             if b is not None and self.sidebar_action is not None and hasattr(b, "side_strip"):
                 b.side_strip.removeAction(self.sidebar_action)
             self.panel = None
@@ -190,7 +179,7 @@ def get_plugin_instance():
 def get_plugin_info() -> dict:
     return {
         "id": PLUGIN_ID,
-        "name": "Katphi TV",
+        "name": "Katphi Net",
         "version": PLUGIN_VERSION,
         "premium": True,
         "available": _plugin_instance is not None,

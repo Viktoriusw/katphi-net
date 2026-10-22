@@ -111,3 +111,109 @@ def fmt_duration(started_ms) -> str:
 
 def esc(text) -> str:
     return html.escape(str(text or ""))
+
+
+def fmt_size(n) -> str:
+    try:
+        n = float(n)
+    except (TypeError, ValueError):
+        return ""
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024 or unit == "TB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+    return ""
+
+
+def fmt_time(ts_ms, full: bool = False) -> str:
+    """Hora si es de hoy; si no, fecha corta."""
+    if not ts_ms:
+        return ""
+    t = time.localtime(ts_ms / 1000)
+    now = time.localtime()
+    if full:
+        return time.strftime("%d/%m/%Y %H:%M", t)
+    if t.tm_yday == now.tm_yday and t.tm_year == now.tm_year:
+        return time.strftime("%H:%M", t)
+    if t.tm_year == now.tm_year:
+        return time.strftime("%d/%m", t)
+    return time.strftime("%d/%m/%y", t)
+
+
+def is_dark(c: dict) -> bool:
+    col = c.get("surface_0", "#1A1A1A").lstrip("#")
+    try:
+        r, g, b = int(col[0:2], 16), int(col[2:4], 16), int(col[4:6], 16)
+    except (ValueError, IndexError):
+        return True
+    return (0.299 * r + 0.587 * g + 0.114 * b) < 128
+
+
+def mix(c1: str, c2: str, t: float) -> str:
+    """Mezcla dos colores #RRGGBB (t=0 → c1, t=1 → c2)."""
+    try:
+        a = [int(c1.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)]
+        b = [int(c2.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)]
+    except ValueError:
+        return c1
+    return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in zip(a, b))
+
+
+def app_qss(c: dict) -> str:
+    """Hoja de estilo de la ventana de Katphi Net."""
+    raised = mix(c["surface_0"], c["text_primary"], 0.06 if is_dark(c) else 0.04)
+    return widget_qss(c) + f"""
+        QWidget {{ color: {c['text_primary']}; }}
+        QDialog {{ background: {c['surface_0']}; }}
+        QWidget#knRoot {{ background: {c['surface_0']}; color: {c['text_primary']}; }}
+        QWidget#knRail {{ background: {raised}; border-right: 1px solid {c['border']}; }}
+        QToolButton#knNav {{ border: none; border-radius: 8px; padding: 8px; background: transparent; }}
+        QToolButton#knNav:hover {{ background: {c['surface_hover']}; }}
+        QToolButton#knNav:checked {{ background: {mix(c['surface_0'], c['accent'], 0.18)}; }}
+        QToolButton#knTool {{ border: none; border-radius: 6px; padding: 5px; background: transparent; }}
+        QToolButton#knTool:hover {{ background: {c['surface_hover']}; }}
+        QToolButton#knTool:disabled {{ background: transparent; }}
+        QWidget#knSide {{ background: {c['surface_0']}; border-right: 1px solid {c['border']}; }}
+        QWidget#knHeader {{ background: {c['surface_0']}; border-bottom: 1px solid {c['border']}; }}
+        QWidget#knComposer {{ background: {c['surface_0']}; border-top: 1px solid {c['border']}; }}
+        QListWidget#knList {{ border: none; background: transparent; }}
+        QListWidget#knList::item {{ border: none; padding: 0; }}
+        QListWidget#knList::item:selected {{ background: {mix(c['surface_0'], c['accent'], 0.16)}; }}
+        QListWidget#knList::item:hover {{ background: {c['surface_hover']}; }}
+        QListWidget#knChat {{ border: none; background: {c['surface_0']}; }}
+        QListWidget#knChat::item, QListWidget#knChat::item:selected, QListWidget#knChat::item:hover {{
+            background: transparent; border: none; padding: 0; margin: 0; }}
+        QFrame#knBubbleIn {{ background: {raised}; border-radius: 12px; }}
+        QFrame#knBubbleOut {{ background: {mix(c['surface_0'], c['accent'], 0.28 if is_dark(c) else 0.18)};
+                              border-radius: 12px; }}
+        QFrame#knQuote {{ border-left: 3px solid {c['accent']}; background: transparent; padding-left: 6px; }}
+        QFrame#knFileCard {{ background: {mix(raised, c['surface_0'], 0.3)}; border: 1px solid {c['border']};
+                             border-radius: 8px; }}
+        QFrame#knCard {{ background: {raised}; border: 1px solid {c['border']}; border-radius: 10px; }}
+        QLabel#knBadge {{ background: {c['accent']}; color: #ffffff; border-radius: 9px; padding: 0 6px;
+                          font-size: 11px; font-weight: 600; }}
+        QLabel#knTitle {{ font-size: 15px; font-weight: 600; }}
+        QLabel#knH1 {{ font-size: 20px; font-weight: 600; }}
+        QLabel#knMuted {{ color: {c['text_secondary']}; }}
+        QLabel#knSystem {{ color: {c['text_secondary']}; font-size: 12px; }}
+        QPlainTextEdit#knInput {{ border: 1px solid {c['input_border']}; border-radius: 18px;
+                                  padding: 7px 12px; background: {c['input_bg']}; }}
+        QProgressBar {{ border: none; background: {c['surface_hover']}; border-radius: 3px; height: 6px;
+                        text-align: center; }}
+        QProgressBar::chunk {{ background: {c['accent']}; border-radius: 3px; }}
+        QTableWidget#knTable {{ border: none; background: transparent; gridline-color: transparent; }}
+        QTableWidget#knTable::item {{ padding: 4px 6px; border-bottom: 1px solid {c['border']}; }}
+        QHeaderView {{ background: {c['surface_0']}; border: none; }}
+        QTableCornerButton::section {{ background: {c['surface_0']}; border: none; }}
+        QPushButton[flat="true"] {{ background: transparent; border: none; padding: 4px 6px;
+                                    color: {c['text_primary']}; }}
+        QPushButton[flat="true"]:hover {{ background: {c['surface_hover']}; }}
+        QHeaderView::section {{ background: {c['surface_0']}; border: none; border-bottom: 1px solid {c['border']};
+                                padding: 6px; color: {c['text_secondary']}; font-weight: 600; }}
+        QMenu {{ background: {raised}; border: 1px solid {c['border']}; padding: 4px; }}
+        QMenu::item {{ padding: 6px 18px 6px 10px; border-radius: 4px; }}
+        QMenu::item:selected {{ background: {c['surface_hover']}; }}
+        QScrollBar:vertical {{ background: transparent; width: 8px; margin: 0; }}
+        QScrollBar::handle:vertical {{ background: {c['surface_hover']}; border-radius: 4px; min-height: 30px; }}
+        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+    """

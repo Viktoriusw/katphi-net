@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
 from base_panel import KatphiPanelBase
 
 from ..core.directory import CATEGORIES
+from . import icons
 from .style import CATEGORY_LABELS, esc, fmt_duration, fmt_kbps, widget_qss
 
 logger = logging.getLogger(__name__)
@@ -87,9 +88,13 @@ class RoomDialog(QDialog):
 
 
 class KatphiTVPanel(KatphiPanelBase):
-    def __init__(self, bridge, open_player: Callable[[str, str, bool], None], parent=None):
+    SECTIONS = ("rooms", "broadcast", "network", "settings")
+
+    def __init__(self, bridge, open_player: Callable[[str, str, bool], None], parent=None,
+                 sections=SECTIONS):
         # Los atributos tienen que existir antes de super().__init__, que
         # construye las pestañas
+        self.sections = tuple(sections)
         self.bridge = bridge
         self.open_player = open_player
         self._rooms: list = []
@@ -109,10 +114,15 @@ class KatphiTVPanel(KatphiPanelBase):
             self._on_started()
 
     def get_tab_definitions(self):
-        return [(self._tab_rooms, "trending", "Salas"),
-                (self._tab_broadcast, "upload", "Emitir"),
-                (self._tab_network, "share", "Red"),
-                (self._tab_settings, "ide_gear", "Ajustes")]
+        tabs = {"rooms": (self._tab_rooms, "Salas"), "broadcast": (self._tab_broadcast, "Emitir"),
+                "network": (self._tab_network, "Red"), "settings": (self._tab_settings, "Ajustes")}
+        return [tabs[s] for s in self.sections]
+
+    def post_setup_ui(self):
+        if self.tab_widget is not None and self.tab_widget.count() == 1:
+            self.tab_widget.tabBar().hide()
+        if self.layout() is not None:
+            self.layout().setContentsMargins(0, 0, 0, 0)
 
     def _apply_base_theme(self):
         super()._apply_base_theme()
@@ -146,7 +156,7 @@ class KatphiTVPanel(KatphiPanelBase):
         v.addWidget(self.rooms_info)
         self.rooms_list = QListWidget()
         self.rooms_list.setWordWrap(True)
-        self.rooms_list.setIconSize(QSize(0, 0))
+        self.rooms_list.setIconSize(QSize(20, 20))
         self.rooms_list.itemDoubleClicked.connect(self._watch_item)
         self.rooms_list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.rooms_list.customContextMenuRequested.connect(self._rooms_menu)
@@ -194,8 +204,9 @@ class KatphiTVPanel(KatphiPanelBase):
             line2 = (f"{r.get('streamer') or 'anónimo'} · {CATEGORY_LABELS.get(r.get('category'), 'Otros')}"
                      f" · {r.get('viewers', 0)} espectadores{res}{low}"
                      f" · {fmt_duration(r.get('started'))}")
-            prefix = "● " if not r.get("own") else "★ "
-            item = QListWidgetItem(f"{prefix}{r.get('title', '')}\n{line2}")
+            c = self.get_theme_colors()
+            item = QListWidgetItem(icons.icon("user" if r.get("own") else "broadcast",
+                                              c["accent"], 20), f"{r.get('title', '')}\n{line2}")
             item.setData(Qt.UserRole, r)
             item.setToolTip(f"ID: {r['room_id']}")
             self.rooms_list.addItem(item)
@@ -328,6 +339,8 @@ class KatphiTVPanel(KatphiPanelBase):
         return None
 
     def _refresh_own(self) -> None:
+        if not hasattr(self, "own_box"):
+            return
         self.bridge.call("owned_rooms", on_done=self._set_own)
 
     def _set_own(self, rooms) -> None:
@@ -338,7 +351,10 @@ class KatphiTVPanel(KatphiPanelBase):
         self.own_box.clear()
         for r in self._own:
             live = (r.get("broadcast") or {}).get("state") == "live"
-            self.own_box.addItem(("● " if live else "") + r["title"], r["room_id"])
+            c = self.get_theme_colors()
+            self.own_box.addItem(icons.icon("broadcast" if live else "tv",
+                                            c["error"] if live else c["text_secondary"], 16),
+                                 r["title"], r["room_id"])
         for i, r in enumerate(self._own):
             if r["room_id"] == sel_id:
                 self.own_box.setCurrentIndex(i)
@@ -373,7 +389,8 @@ class KatphiTVPanel(KatphiPanelBase):
             return
         state = bc.get("state")
         if state == "live":
-            self.bc_state.setText(f"<b style='color:#F85149'>● EN DIRECTO</b> · {fmt_duration(bc.get('started'))}"
+            err = self.get_theme_colors()["error"]
+            self.bc_state.setText(f"<b style='color:{err}'>EN DIRECTO</b> · {fmt_duration(bc.get('started'))}"
                                   + ("" if bc.get("obs_connected") else " · OBS desconectado, esperando…"))
         elif bc.get("obs_connected"):
             self.bc_state.setText("OBS conectado, preparando el vídeo…")
@@ -385,7 +402,7 @@ class KatphiTVPanel(KatphiPanelBase):
         parts = [f"{bc.get('viewers', 0)} espectadores"]
         if sw:
             parts.append(f"{sw.get('neighbours', 0)} vecinos directos")
-            parts.append(f"↑ {fmt_kbps(sw.get('tx_kbps'))}")
+            parts.append(f"subida {fmt_kbps(sw.get('tx_kbps'))}")
         if rends:
             parts.append(rends)
         self.bc_stats.setText(" · ".join(parts))
@@ -478,7 +495,7 @@ class KatphiTVPanel(KatphiPanelBase):
         v.addWidget(g2)
         v.addWidget(QLabel("Conexiones"))
         self.peers_table = QTableWidget(0, 5)
-        self.peers_table.setHorizontalHeaderLabels(["Nodo", "Dirección", "Tipo", "↓", "↑"])
+        self.peers_table.setHorizontalHeaderLabels(["Nodo", "Dirección", "Tipo", "Bajada", "Subida"])
         self.peers_table.verticalHeader().setVisible(False)
         self.peers_table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.peers_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
@@ -486,8 +503,13 @@ class KatphiTVPanel(KatphiPanelBase):
         return w
 
     def _on_status(self, st: dict) -> None:
-        if not hasattr(self, "net_labels"):
-            return
+        if hasattr(self, "own_box"):
+            self._render_own()
+        self._render_rooms_info_only()
+        if hasattr(self, "net_labels"):
+            self._network_status(st)
+
+    def _network_status(self, st: dict) -> None:
         L = self.net_labels
         L["node_id"].setText(st.get("node_id", "")[:20] + "…")
         L["node_id"].setToolTip(st.get("node_id", ""))
@@ -504,14 +526,11 @@ class KatphiTVPanel(KatphiPanelBase):
         else:
             self._clear_status(st)
         L["super_peer"].setText("Sí" if st.get("super_peer") else "No")
-        L["traffic"].setText(f"↓ {fmt_kbps(st.get('rx_kbps'))} · ↑ {fmt_kbps(st.get('tx_kbps'))}")
+        L["traffic"].setText(f"bajada {fmt_kbps(st.get('rx_kbps'))} · subida {fmt_kbps(st.get('tx_kbps'))}")
         L["rooms_online"].setText(str(st.get("rooms_online", 0)))
         if not self.upload_spin.hasFocus() and not getattr(self, "_upload_set", False):
             self.upload_spin.setValue(int(st.get("upload_limit_kbps", 0)))
             self._upload_set = True
-        if hasattr(self, "own_box"):
-            self._render_own()
-        self._render_rooms_info_only()
 
     @staticmethod
     def _tor_text(tor: dict, onion: Optional[str]) -> str:
@@ -559,7 +578,7 @@ class KatphiTVPanel(KatphiPanelBase):
                                         "de arranque en Ajustes.")
 
     def _refresh_peers(self) -> None:
-        if not self.isVisible() or not self.bridge.ready:
+        if not hasattr(self, "peers_table") or not self.isVisible() or not self.bridge.ready:
             return
         self.bridge.call("peers", on_done=self._set_peers)
 
@@ -641,6 +660,37 @@ class KatphiTVPanel(KatphiPanelBase):
         f.addRow("Nodos de arranque", self.s_boot)
         v.addWidget(g)
 
+        g = QGroupBox("Bóveda y mensajes")
+        f = QFormLayout(g)
+        self.s_vault_path = self._muted("")
+        self.s_vault_path.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        f.addRow("Ubicación", self.s_vault_path)
+        self.s_vault_size = QSpinBox()
+        self.s_vault_size.setRange(1, 100000)
+        self.s_vault_size.setSuffix(" GB")
+        resize = QPushButton("Aplicar tamaño")
+        resize.clicked.connect(self._apply_vault_size)
+        rs = QHBoxLayout()
+        rs.addWidget(self.s_vault_size, 1)
+        rs.addWidget(resize)
+        f.addRow("Tamaño máximo", rs)
+        self.s_autolock = QSpinBox()
+        self.s_autolock.setRange(0, 1440)
+        self.s_autolock.setSuffix(" min")
+        self.s_autolock.setSpecialValueText("Nunca")
+        f.addRow("Bloquear tras", self.s_autolock)
+        self.s_autodl = QSpinBox()
+        self.s_autodl.setRange(0, 4096)
+        self.s_autodl.setSuffix(" MB")
+        self.s_autodl.setSpecialValueText("Nunca")
+        f.addRow("Descargar solos hasta", self.s_autodl)
+        chpw = QPushButton("Cambiar contraseña de la bóveda")
+        chpw.clicked.connect(self._change_passphrase)
+        f.addRow("", chpw)
+        self.s_vault_msg = self._muted("")
+        f.addRow("", self.s_vault_msg)
+        v.addWidget(g)
+
         g = QGroupBox("Emisión")
         f = QFormLayout(g)
         self.s_low = QCheckBox("Generar calidad baja con ffmpeg (si está instalado)")
@@ -668,7 +718,7 @@ class KatphiTVPanel(KatphiPanelBase):
 
     def _load_settings(self) -> None:
         node = self.bridge.node
-        if node is None:
+        if node is None or not hasattr(self, "s_nick"):
             return
         self.bridge.call("settings_dict", on_done=self._fill_settings)
 
@@ -698,6 +748,41 @@ class KatphiTVPanel(KatphiPanelBase):
         self.s_low_kbps.setValue(int(s.get("low_quality_kbps", 900)))
         self.s_ffmpeg.setText("ffmpeg encontrado." if s.get("_ffmpeg") else
                               "ffmpeg no está instalado: solo se emitirá la calidad original.")
+        self.s_autolock.setValue(int(s.get("vault_autolock_min", 30)))
+        self.s_autodl.setValue(int(s.get("auto_download_mb", 5)))
+        self.bridge.call("vault_info", on_done=self._fill_vault)
+
+    def _fill_vault(self, info: dict) -> None:
+        self.s_vault_path.setText(info.get("path", ""))
+        if info.get("quota"):
+            self.s_vault_size.setValue(max(1, round(info["quota"] / 1024 ** 3)))
+        if info.get("unlocked"):
+            from .style import fmt_size
+            self.s_vault_msg.setText(f"En uso: {fmt_size(info.get('used', 0))} de {fmt_size(info['quota'])}")
+        else:
+            self.s_vault_msg.setText("La bóveda está bloqueada." if info.get("exists")
+                                     else "Aún no has creado la bóveda (pestaña Mensajes o Bóveda).")
+
+    def _apply_vault_size(self) -> None:
+        self.bridge.call("vault_set_quota", self.s_vault_size.value() * 1024, on_done=self._fill_vault,
+                         on_error=lambda e: self.s_vault_msg.setText(str(e)))
+
+    def _change_passphrase(self) -> None:
+        from .common import FormDialog
+        dlg = FormDialog(self, "Cambiar contraseña", "Cambiar")
+        old = dlg.add("Contraseña actual", QLineEdit())
+        new = dlg.add("Contraseña nueva", QLineEdit())
+        rep_ = dlg.add("Repite la contraseña nueva", QLineEdit())
+        for w in (old, new, rep_):
+            w.setEchoMode(QLineEdit.Password)
+        if not dlg.exec():
+            return
+        if new.text() != rep_.text():
+            self.s_vault_msg.setText("Las contraseñas nuevas no coinciden.")
+            return
+        self.bridge.call("vault_change_passphrase", old.text(), new.text(),
+                         on_done=lambda _r: self.s_vault_msg.setText("Contraseña cambiada."),
+                         on_error=lambda e: self.s_vault_msg.setText(str(e)))
         self._settings_loaded = True
 
     def _save_settings(self) -> None:
@@ -721,6 +806,8 @@ class KatphiTVPanel(KatphiPanelBase):
             "low_quality": self.s_low.isChecked(),
             "low_quality_height": self.s_low_h.value(),
             "low_quality_kbps": self.s_low_kbps.value(),
+            "vault_autolock_min": self.s_autolock.value(),
+            "auto_download_mb": self.s_autodl.value(),
         }
         self.bridge.call("update_settings", values, on_done=self._saved, on_error=self._show_error)
 
@@ -739,7 +826,8 @@ class KatphiTVPanel(KatphiPanelBase):
         self._render_rooms()
 
     def _on_failed(self, error: str) -> None:
-        self.rooms_info.setText(f"No se pudo arrancar Katphi TV: {esc(error)}")
+        if hasattr(self, "rooms_info"):
+            self.rooms_info.setText(f"No se pudo arrancar Katphi TV: {esc(error)}")
 
     def _show_error(self, err) -> None:
         QMessageBox.warning(self, "Katphi TV", str(err))

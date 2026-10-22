@@ -97,11 +97,11 @@ def test_plugin_emitir_y_ver(tmp_path, monkeypatch):
     assert plugin.initialize(browser)
     ff = None
     try:
-        # Igual que MainWindow._try_register_plugin_sidebar
-        browser.advanced_panel_stack.addWidget(plugin.get_panel())
+        # Igual que MainWindow._try_register_plugin_sidebar: sin panel, el botón abre la ventana
+        assert plugin.get_panel() is None
         browser.side_strip.addAction(plugin.get_sidebar_action())
         plugin.get_sidebar_action().trigger()
-        assert browser.advanced_panel_stack.currentWidget() is plugin.panel
+        assert plugin.window is not None and plugin.window.isVisible()
         assert wait(lambda: plugin.bridge.ready, 20)
 
         res = {}
@@ -109,7 +109,7 @@ def test_plugin_emitir_y_ver(tmp_path, monkeypatch):
                            on_done=lambda r: res.setdefault("room", r))
         assert wait(lambda: "room" in res)
         rid = res["room"]["room_id"]
-        panel = plugin.panel
+        panel = plugin.window.pages["tv"]
         panel._refresh_own()
         assert wait(lambda: panel.own_box.count() == 1)
         assert panel.stream_key.text() == res["room"]["stream_key"]
@@ -147,4 +147,4 @@ def test_plugin_emitir_y_ver(tmp_path, monkeypatch):
         if ff:
             ff.kill()
         plugin.shutdown()
-        assert browser.advanced_panel_stack.indexOf(plugin.panel or browser) < 0
+        assert plugin.window is None

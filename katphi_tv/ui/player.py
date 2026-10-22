@@ -296,7 +296,7 @@ class PlayerWindow(QWidget):
             parts.append(f"{sw['neighbours']} vecinos")
             if sw.get("buffer_pieces") is not None:
                 parts.append(f"búfer {sw['buffer_pieces']} trozos")
-        parts.append(f"↓ {fmt_kbps(sw.get('rx_kbps'))} ↑ {fmt_kbps(sw.get('tx_kbps'))}")
+        parts.append(f"bajada {fmt_kbps(sw.get('rx_kbps'))} · subida {fmt_kbps(sw.get('tx_kbps'))}")
         if sw.get("super_peer"):
             parts.append("super-peer")
         self.stats_lbl.setText(" · ".join(parts))
@@ -325,7 +325,7 @@ class PlayerWindow(QWidget):
     def _add_message(self, m: dict) -> None:
         if m.get("id") in self._msg_ids:
             return
-        badge = "★ " if m.get("owner") else ("◆ " if m.get("mod") else "")
+        badge = "[emisor] " if m.get("owner") else ("[mod] " if m.get("mod") else "")
         text = "(mensaje borrado)" if m.get("deleted") else m.get("text", "")
         item = QListWidgetItem(f"{badge}{m.get('nick') or m.get('author_short')}: {text}")
         item.setData(Qt.UserRole, m)
