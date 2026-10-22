@@ -60,8 +60,12 @@ class Settings:
     # Reproducción
     http_port: int = 0
     default_quality: str = "auto"     # auto | src | low (en Tor, auto prefiere la baja)
-    # Chat
+    # Chat y mensajería
     nickname: str = ""
+    # Bóveda cifrada
+    vault_dir: str = ""               # vacío = <carpeta de datos>/vault
+    vault_autolock_min: int = 30      # 0 = no bloquear sola
+    auto_download_mb: int = 5         # descargar solos los archivos recibidos de hasta N MB
     # Filtros
     hide_nsfw: bool = True
     blocked_rooms: List[str] = field(default_factory=list)

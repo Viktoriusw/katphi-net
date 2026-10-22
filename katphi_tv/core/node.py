@@ -40,6 +40,7 @@ from .kademlia import DHT
 from .media.rtmp import RtmpServer
 from .media.segmenter import InitInfo, PieceInfo, Segmenter
 from .media.transcoder import Transcoder, ffmpeg_path
+from .netapi import NetApi
 from .peerstore import Peerstore
 from .pubsub import PubSub
 from .relay import HolePuncher, RelayClient, RelayService
@@ -264,7 +265,7 @@ class Broadcast:
         self.src = self.low = None
 
 
-class TVNode:
+class TVNode(NetApi):
     def __init__(self, data_dir: Optional[Path] = None, settings: Optional[Settings] = None,
                  *, enable_rtmp: bool = True, enable_http: bool = True):
         self.data_dir = Path(data_dir) if data_dir else default_data_dir()
@@ -339,6 +340,7 @@ class TVNode:
                                    lan=s.lan_discovery and not tor)
         self.rtmp = RtmpServer(self._authorize, host=s.rtmp_host, port=s.rtmp_port)
         self.http = HttpServer(self, port=s.http_port)
+        self._build_net()
 
     def _caps(self) -> dict:
         return {"relay": bool(self.relay_service.active and self.host.reachable),
@@ -366,6 +368,7 @@ class TVNode:
     # ── Ciclo de vida ────────────────────────────────────────────────────
 
     async def start(self) -> None:
+        self._loop = asyncio.get_running_loop()
         self.peerstore.load()
         await self.host.start()
         self.dht.start()
@@ -402,6 +405,8 @@ class TVNode:
             t.cancel()
         for room_id in list(self.watching):
             await self.stop_watching(room_id)
+        if self.vault.unlocked:
+            self.vault.lock()
         self.chat.stop()
         self.directory.stop()
         await self.discovery.stop()
@@ -436,9 +441,13 @@ class TVNode:
         s = self.settings
         if self.tor_mode:
             loop.run_in_executor(None, self.blocklist.refresh)
+            tick = 0
             while True:
-                await asyncio.sleep(300)
-                self.peerstore.save()
+                await asyncio.sleep(30)
+                tick += 1
+                self._autolock_check()
+                if tick % 10 == 0:
+                    self.peerstore.save()
         if s.upnp and self.host.listen_enabled:
             mapped = await loop.run_in_executor(None, self.upnp.map, self.host.listen_port)
             if mapped:
@@ -451,6 +460,7 @@ class TVNode:
         while True:
             await asyncio.sleep(10 if tick < 6 else 30)
             tick += 1
+            self._autolock_check()
             try:
                 if self.host.connections and (tick <= 3 or tick % 20 == 0 or self.host.reachable is None):
                     await self.host.check_reachability()
@@ -791,7 +801,10 @@ class TVNode:
     def set_nickname(self, nick: str) -> None:
         nick = (nick or "").strip()[:32]
         self.chat.nick = nick or "anon-" + short_id(self.user_key.public)[:4]
+        self.messenger.nick = self.chat.nick
         self.settings.update({"nickname": nick})
+        if self.messenger.active:
+            self.host.spawn(self.messenger.publish_locator())
 
     # ── Ajustes ──────────────────────────────────────────────────────────
 
@@ -805,7 +818,8 @@ class TVNode:
         restart = []
         live = {"upload_kbps", "relay_enabled", "super_peer", "hide_nsfw", "blocked_keywords",
                 "blocklists", "nickname", "default_quality", "low_quality", "low_quality_height",
-                "low_quality_kbps", "chunk_ms", "blocked_rooms", "blocked_users"}
+                "low_quality_kbps", "chunk_ms", "blocked_rooms", "blocked_users",
+                "auto_download_mb", "vault_autolock_min"}
         for k, v in values.items():
             if getattr(self.settings, k, None) != v and k not in live:
                 restart.append(k)
@@ -814,7 +828,8 @@ class TVNode:
         self.host.upload.set_rate(s.upload_kbps * 1000 / 8)
         self.swarms.upload_kbps = s.upload_kbps
         self.swarms.super_peer_mode = s.super_peer
-        self.relay_service.enabled = s.relay_enabled
+        self.relay_service.enabled = s.relay_enabled and not self.tor_mode
+        self.files.auto_download = max(0, int(s.auto_download_mb)) * 1024 * 1024
         if "nickname" in values:
             self.set_nickname(values["nickname"])
         if "blocklists" in values:

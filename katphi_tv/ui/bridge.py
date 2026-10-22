@@ -25,6 +25,7 @@ class NodeBridge(QObject):
     chat_event = Signal(str, str, object)   # sala, evento, datos
     broadcast_changed = Signal(object)      # dict
     watch_changed = Signal(object)          # dict
+    net_event = Signal(str, object)         # bóveda, mensajería, archivos
     node_started = Signal()
     node_failed = Signal(str)
     _deliver = Signal(object, object, object, object)   # on_done, on_error, resultado, error
@@ -95,6 +96,8 @@ class NodeBridge(QObject):
                 on_error(RuntimeError("Katphi TV todavía está arrancando"))
             return
         fn = getattr(self.node, method)
+        if method not in ("status", "peers", "transfers"):
+            self.node.touch()       # actividad del usuario (bloqueo automático de la bóveda)
         fut = self.thread.call(fn, *args, **kwargs)
 
         def done(f):
@@ -130,3 +133,5 @@ class NodeBridge(QObject):
             self.broadcast_changed.emit(data)
         elif event == "watch":
             self.watch_changed.emit(data)
+        elif event == "net":
+            self.net_event.emit(data["event"], data["data"])
