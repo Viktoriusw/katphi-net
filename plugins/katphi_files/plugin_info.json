@@ -1,0 +1,48 @@
+{
+  "id": "katphi_files",
+  "name": "Katphi Files",
+  "version": "1.1.0",
+  "author": "Katphi Team",
+  "description": "Envío de archivos P2P sobre Tor, cifrado, verificado bloque a bloque y reanudable, sin servidores ni límites de tamaño.",
+  "premium": true,
+  "trial_days": 7,
+  "category": "network",
+  "tags": [
+    "files",
+    "p2p",
+    "tor",
+    "transfer",
+    "encryption"
+  ],
+  "features": [
+    "Red Tor: ningún usuario conoce la IP de otro",
+    "Ofertas cifradas: el destinatario decide si descarga",
+    "Descarga en paralelo, verificada con SHA-256 y reanudable tras reiniciar",
+    "Lo recibido se guarda en tu carpeta de descargas",
+    "Con Katphi Chat: adjuntos en los mensajes y archivos guardados cifrados en la bóveda"
+  ],
+  "requirements": {
+    "min_browser_version": "3.5.0",
+    "dependencies": [
+      "cryptography"
+    ],
+    "system": [
+      "tor"
+    ]
+  },
+  "permissions": [
+    "network_access",
+    "ui_modification",
+    "clipboard"
+  ],
+  "icon": "assets/files.svg",
+  "homepage": "https://katphi.com",
+  "repository": "https://github.com/Viktoriusw/katphi-net",
+  "suite": {
+    "name": "Katphi Net",
+    "shares_node_with": [
+      "katphi_tv",
+      "katphi_chat"
+    ]
+  }
+}

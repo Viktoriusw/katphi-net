@@ -2,26 +2,24 @@
 hace el gestor de plugins, se crea una sala, se emite con ffmpeg y el
 reproductor nativo (QtMultimedia) muestra el directo de forma continua."""
 
-import importlib.util
 import json
 import os
 import shutil
 import subprocess
 import sys
-import time
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# El plugin usa clases del navegador (base_panel, plugins.plugin_base, ui.core):
-# hace falta una copia de katphi-browser. Por defecto, junto a este repositorio.
-BROWSER = os.environ.get("KATPHI_BROWSER_DIR",
-                         os.path.join(os.path.dirname(ROOT), "katphi-browser"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import pytest  # noqa: E402
 
-if not os.path.isfile(os.path.join(BROWSER, "base_panel.py")):
+import qtplugins as qp  # noqa: E402
+
+# Los plugins usan clases del navegador (base_panel, plugins.plugin_base, ui.core):
+# hace falta una copia de katphi-browser. Por defecto, junto a este repositorio.
+if not qp.have_browser():
     pytest.skip("katphi-browser no encontrado (define KATPHI_BROWSER_DIR)", allow_module_level=True)
-sys.path.insert(0, BROWSER)
+qp.setup_paths()
 pytest.importorskip("PySide6.QtWidgets")
 try:
     from PySide6.QtMultimedia import QMediaPlayer  # noqa: E402,F401
@@ -33,83 +31,40 @@ FFMPEG = shutil.which("ffmpeg")
 
 @pytest.mark.skipif(not FFMPEG, reason="ffmpeg no instalado")
 def test_plugin_emitir_y_ver(tmp_path, monkeypatch):
-    data = tmp_path / "Katphi" / "katphi_tv"
+    data = tmp_path / "Katphi" / "katnet"
     data.mkdir(parents=True)
     (data / "settings.json").write_text(json.dumps({
         "network": "clear", "bootstrap": [], "dns_seeds": [], "upnp": False, "lan_discovery": False,
         "listen_port": 0, "rtmp_port": 0, "low_quality": False}))
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
-    monkeypatch.setenv("APPDATA", str(tmp_path))
-    # El plugin se carga como plugins.katphi_tv, igual que en el navegador
-    import plugins
-    if ROOT not in list(plugins.__path__):
-        plugins.__path__.append(ROOT)
-    from plugins.katphi_tv.core import config as tvconfig
-    monkeypatch.setattr(tvconfig, "default_data_dir", lambda: data)
-
-    from PySide6.QtCore import QEventLoop
-    from PySide6.QtWidgets import QApplication, QMainWindow, QStackedWidget, QToolBar
-    app = QApplication.instance() or QApplication([])
-
-    class FakeBrowser(QMainWindow):
-        """Lo que el plugin usa de MainWindow."""
-
-        def __init__(self):
-            super().__init__()
-            self.side_strip = QToolBar()
-            self.advanced_panel_stack = QStackedWidget()
-            self.setCentralWidget(self.advanced_panel_stack)
-            self.opened = []
-            outer = self
-
-            class Tabs:
-                def add_new_tab(self, url):
-                    outer.opened.append(url)
-            self.tab_manager = Tabs()
-
-        def show_advanced_panel(self, w):
-            if self.advanced_panel_stack.indexOf(w) < 0:
-                self.advanced_panel_stack.addWidget(w)
-            self.advanced_panel_stack.setCurrentWidget(w)
-            self.advanced_panel_stack.show()
-
-        def hide_advanced_panel(self):
-            self.advanced_panel_stack.hide()
+    qp.use_data_dir(monkeypatch, data)
+    qp.app()
 
     def wait(cond, timeout=30):
-        t0 = time.time()
-        while time.time() - t0 < timeout:
-            app.processEvents(QEventLoop.AllEvents, 50)
-            if cond():
-                return True
-            time.sleep(0.02)
-        return cond()
+        return qp.pump(timeout, cond)
 
-    browser = FakeBrowser()
+    browser = qp.fake_browser()
     browser.show()
-    spec = importlib.util.spec_from_file_location(
-        "plugins.katphi_tv.plugin", os.path.join(ROOT, "katphi_tv", "plugin.py"))
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = mod
-    spec.loader.exec_module(mod)
-    assert mod.initialize_plugin()
-    plugin = mod.get_plugin_instance()
-    assert plugin.initialize(browser)
+    # Solo Katphi TV instalado: la ventana tiene TV, Red y Ajustes
+    mod, plugin = qp.load_plugin("katphi_tv", browser)
     ff = None
     try:
         # Igual que MainWindow._try_register_plugin_sidebar: sin panel, el botón abre la ventana
-        assert plugin.get_panel() is None
-        browser.side_strip.addAction(plugin.get_sidebar_action())
         plugin.get_sidebar_action().trigger()
-        assert plugin.window is not None and plugin.window.isVisible()
+        window = plugin.runtime.window
+        assert window is not None and window.isVisible()
         assert wait(lambda: plugin.bridge.ready, 20)
+        assert list(window.pages) == ["tv", "network", "settings"]
+        assert window.stack.currentWidget() is window.pages["tv"]
+        assert wait(lambda: plugin.bridge.features == ["tv"], 5)
+        settings = window.pages["settings"]
+        assert list(settings.sections) == ["general", "tv_content", "tv_broadcast", "network"]
 
         res = {}
         plugin.bridge.call("create_room", "Sala de la UI", "gaming", "es", False, [],
                            on_done=lambda r: res.setdefault("room", r))
         assert wait(lambda: "room" in res)
         rid = res["room"]["room_id"]
-        panel = plugin.window.pages["tv"]
+        panel = window.pages["tv"]
         panel._refresh_own()
         assert wait(lambda: panel.own_box.count() == 1)
         assert panel.stream_key.text() == res["room"]["stream_key"]
@@ -146,5 +101,7 @@ def test_plugin_emitir_y_ver(tmp_path, monkeypatch):
     finally:
         if ff:
             ff.kill()
+        rt = plugin.runtime
         plugin.shutdown()
-        assert plugin.window is None
+        assert rt.window is None and not hasattr(sys, "_katnet_runtime")
+        assert plugin.players == {}

@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest  # noqa: E402
 
-from katphi_tv.core.vault import (CHUNK, MIN_QUOTA, QuotaExceeded, Vault, VaultError,  # noqa: E402
+from katnet_chat.core.vault import (CHUNK, MIN_QUOTA, QuotaExceeded, Vault, VaultError,  # noqa: E402
                                   VaultLocked, encrypted_size)
 
 

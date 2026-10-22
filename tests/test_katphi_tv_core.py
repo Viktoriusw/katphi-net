@@ -11,18 +11,18 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest  # noqa: E402
 
-from katphi_tv.core import directory as dirmod  # noqa: E402
-from katphi_tv.core import pubsub as ps  # noqa: E402
-from katphi_tv.core import wire  # noqa: E402
-from katphi_tv.core.blocklist import Blocklist  # noqa: E402
-from katphi_tv.core.chat import Chat  # noqa: E402
-from katphi_tv.core.config import Settings  # noqa: E402
-from katphi_tv.core.host import Host, RequestError  # noqa: E402
-from katphi_tv.core.identity import KeyPair, b32, b64, dht_key, parse_key  # noqa: E402
-from katphi_tv.core.kademlia import DHT  # noqa: E402
-from katphi_tv.core.pubsub import PubSub  # noqa: E402
-from katphi_tv.core.relay import RelayClient, RelayService  # noqa: E402
-from katphi_tv.core.secure import HandshakeError, Pipe, handshake  # noqa: E402
+from katnet_tv.core import directory as dirmod  # noqa: E402
+from katnet import pubsub as ps  # noqa: E402
+from katnet import wire  # noqa: E402
+from katnet_tv.core.blocklist import Blocklist  # noqa: E402
+from katnet_tv.core.roomchat import Chat  # noqa: E402
+from katnet.config import Settings  # noqa: E402
+from katnet.host import Host, RequestError  # noqa: E402
+from katnet.identity import KeyPair, b32, b64, dht_key, parse_key  # noqa: E402
+from katnet.kademlia import DHT  # noqa: E402
+from katnet.pubsub import PubSub  # noqa: E402
+from katnet.relay import RelayClient, RelayService  # noqa: E402
+from katnet.secure import HandshakeError, Pipe, handshake  # noqa: E402
 
 
 def run(coro, timeout=60):

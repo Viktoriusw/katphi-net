@@ -20,10 +20,10 @@ import pytest  # noqa: E402
 
 import tornet  # noqa: E402
 from faketor import FakeTor  # noqa: E402
-from katphi_tv.core.config import Settings  # noqa: E402
-from katphi_tv.core.discovery import parse_bootstrap  # noqa: E402
-from katphi_tv.core.identity import b32  # noqa: E402
-from katphi_tv.core.node import TVNode  # noqa: E402
+from katnet.config import Settings  # noqa: E402
+from katnet.discovery import parse_bootstrap  # noqa: E402
+from katnet.identity import b32  # noqa: E402
+from nodes import TVNode  # noqa: E402
 
 FFMPEG = shutil.which("ffmpeg")
 needs_ffmpeg = pytest.mark.skipif(not FFMPEG, reason="ffmpeg no instalado")

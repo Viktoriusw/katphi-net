@@ -10,9 +10,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest  # noqa: E402
 
-from katphi_tv.core.config import Settings  # noqa: E402
-from katphi_tv.core.identity import b32  # noqa: E402
-from katphi_tv.core.node import TVNode  # noqa: E402
+from katnet.config import Settings  # noqa: E402
+from katnet.identity import b32  # noqa: E402
+from nodes import TVNode  # noqa: E402
 
 PASS = "contraseña de prueba"
 
@@ -205,7 +205,7 @@ def test_intercambio_de_archivos(tmp_path):
             assert await until(lambda: b.files.transfers[t["xfer"]].r["state"] == "error", 20)
             assert "no cabe" in b.files.transfers[t["xfer"]].r["error"]
             # Un token falso no da acceso a nada
-            from katphi_tv.core.host import RequestError
+            from katnet.host import RequestError
             conn = await b.messenger.connect_user(a.messenger.me)
             with pytest.raises(RequestError):
                 await conn.request({"t": "file.chunk", "xfer": xfer, "token": "falso", "i": 0})

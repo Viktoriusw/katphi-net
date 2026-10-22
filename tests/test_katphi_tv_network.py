@@ -12,14 +12,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest  # noqa: E402
 
-from katphi_tv.core.config import Settings  # noqa: E402
-from katphi_tv.core.host import Host  # noqa: E402
-from katphi_tv.core.identity import KeyPair, b32  # noqa: E402
-from katphi_tv.core.kademlia import DHT  # noqa: E402
-from katphi_tv.core.media.segmenter import PieceInfo  # noqa: E402
-from katphi_tv.core.node import TVNode  # noqa: E402
-from katphi_tv.core.stream.piece import InitRecord, Piece  # noqa: E402
-from katphi_tv.core.stream.swarm import SwarmService  # noqa: E402
+from katnet.config import Settings  # noqa: E402
+from katnet.host import Host  # noqa: E402
+from katnet.identity import KeyPair, b32  # noqa: E402
+from katnet.kademlia import DHT  # noqa: E402
+from katnet_tv.core.media.segmenter import PieceInfo  # noqa: E402
+from nodes import TVNode  # noqa: E402
+from katnet_tv.core.stream.piece import InitRecord, Piece  # noqa: E402
+from katnet_tv.core.stream.swarm import SwarmService  # noqa: E402
 
 FFMPEG = shutil.which("ffmpeg")
 needs_ffmpeg = pytest.mark.skipif(not FFMPEG, reason="ffmpeg no instalado")

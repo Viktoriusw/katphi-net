@@ -11,14 +11,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest  # noqa: E402
 
-from katphi_tv.core.media import amf, fmp4  # noqa: E402
-from katphi_tv.core.media.codecs import (  # noqa: E402
+from katnet_tv.core.media import amf, fmp4  # noqa: E402
+from katnet_tv.core.media.codecs import (  # noqa: E402
     h264_dimensions, make_audio_config, parse_video)
-from katphi_tv.core.media.rtmp import RtmpServer  # noqa: E402
-from katphi_tv.core.media.segmenter import Segmenter  # noqa: E402
-from katphi_tv.core.media.transcoder import FlvReader  # noqa: E402
-from katphi_tv.core.identity import KeyPair  # noqa: E402
-from katphi_tv.core.stream.piece import InitRecord, Piece, swarm_id  # noqa: E402
+from katnet_tv.core.media.rtmp import RtmpServer  # noqa: E402
+from katnet_tv.core.media.segmenter import Segmenter  # noqa: E402
+from katnet_tv.core.media.transcoder import FlvReader  # noqa: E402
+from katnet.identity import KeyPair  # noqa: E402
+from katnet_tv.core.stream.piece import InitRecord, Piece, swarm_id  # noqa: E402
 
 FFMPEG = shutil.which("ffmpeg")
 needs_ffmpeg = pytest.mark.skipif(not FFMPEG, reason="ffmpeg no instalado")
@@ -61,7 +61,7 @@ def test_fragmento_offsets_de_datos():
 def test_trozo_firmado():
     room = KeyPair()
     sid = swarm_id(room.public, "src")
-    from katphi_tv.core.media.segmenter import PieceInfo
+    from katnet_tv.core.media.segmenter import PieceInfo
     p = Piece(PieceInfo(5, 1, 0, 1, 2000, 500, 0), b"datos").sign(room, sid)
     assert p.verify(room.public, sid)
     assert not p.verify(room.public, swarm_id(room.public, "low"))

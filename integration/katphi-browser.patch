@@ -1,12 +1,14 @@
 diff --git a/katphi_linux.spec b/katphi_linux.spec
-index 0aeab33..257d15a 100644
+index 0aeab33..edfea2b 100644
 --- a/katphi_linux.spec
 +++ b/katphi_linux.spec
-@@ -119,6 +119,18 @@ app_hiddenimports = [
+@@ -119,6 +119,20 @@ app_hiddenimports = [
      # Usados solo por plugins (se empaquetan como datos y PyInstaller no los analiza)
      'wave',          # voice_control
      'array',         # voice_control
-+    'struct',        # katphi_tv
++    'struct',        # katphi_tv, katphi_chat, katphi_files (Katphi Net)
++    'mimetypes',
++    'tempfile',
 +    'socket',
 +    'ipaddress',
 +    'argparse',
@@ -22,14 +24,16 @@ index 0aeab33..257d15a 100644
      'pathlib',
      're',
 diff --git a/katphi_windows.spec b/katphi_windows.spec
-index 734530f..f7df808 100644
+index 734530f..808d06b 100644
 --- a/katphi_windows.spec
 +++ b/katphi_windows.spec
-@@ -122,6 +122,18 @@ app_hiddenimports = [
+@@ -122,6 +122,20 @@ app_hiddenimports = [
      # Usados solo por plugins (se empaquetan como datos y PyInstaller no los analiza)
      'wave',          # voice_control
      'array',         # voice_control
-+    'struct',        # katphi_tv
++    'struct',        # katphi_tv, katphi_chat, katphi_files (Katphi Net)
++    'mimetypes',
++    'tempfile',
 +    'socket',
 +    'ipaddress',
 +    'argparse',
@@ -45,22 +49,22 @@ index 734530f..f7df808 100644
      'pathlib',
      're',
 diff --git a/unified_plugin_config.json b/unified_plugin_config.json
-index 947fa4a..9cce351 100644
+index 947fa4a..c65d2a2 100644
 --- a/unified_plugin_config.json
 +++ b/unified_plugin_config.json
-@@ -67,6 +67,25 @@
+@@ -67,6 +67,63 @@
        "icon": "icons/tor_off.png",
        "type": "native"
      },
 +    "katphi_tv": {
 +      "name": "Katphi TV",
-+      "version": "1.0.0",
++      "version": "1.1.0",
 +      "author": "Katphi Team",
-+      "description": "Televisión en directo P2P sin servidor central: emite con OBS y mira las salas de otros usuarios.",
++      "description": "Televisión en directo P2P sobre Tor sin servidor central: emite con OBS y mira las salas de otros usuarios.",
 +      "premium": true,
 +      "category": "network",
-+      "tags": ["streaming", "p2p", "obs", "live"],
-+      "features": ["Directorio de salas descentralizado", "Emisión desde OBS", "Malla P2P de vídeo", "Chat con moderación"],
++      "tags": ["streaming", "p2p", "obs", "live", "tor"],
++      "features": ["Directorio de salas descentralizado", "Emisión desde OBS", "Malla P2P de vídeo", "Chat de sala con moderación"],
 +      "trial_days": 7,
 +      "requirements": {
 +        "min_browser_version": "3.5.0",
@@ -71,21 +75,73 @@ index 947fa4a..9cce351 100644
 +      "download_url": "https://api.katphi.com/api/plugins/katphi_tv/download",
 +      "info_url": "https://api.katphi.com/api/plugins/katphi_tv/info"
 +    },
++    "katphi_chat": {
++      "name": "Katphi Chat",
++      "version": "1.1.0",
++      "author": "Katphi Team",
++      "description": "Mensajería P2P sobre Tor cifrada de extremo a extremo (chats, grupos, canales) y bóveda cifrada en tu disco.",
++      "premium": true,
++      "category": "communication",
++      "tags": ["chat", "p2p", "tor", "vault", "encryption"],
++      "features": ["Chats, grupos y canales", "Cifrado de extremo a extremo", "Buzón para usuarios desconectados", "Bóveda cifrada con tamaño a elegir"],
++      "trial_days": 7,
++      "requirements": {
++        "min_browser_version": "3.5.0",
++        "dependencies": ["cryptography"]
++      },
++      "permissions": ["network_access", "ui_modification", "clipboard"],
++      "icon": "katphi_chat_icon.svg",
++      "download_url": "https://api.katphi.com/api/plugins/katphi_chat/download",
++      "info_url": "https://api.katphi.com/api/plugins/katphi_chat/info"
++    },
++    "katphi_files": {
++      "name": "Katphi Files",
++      "version": "1.1.0",
++      "author": "Katphi Team",
++      "description": "Envío de archivos P2P sobre Tor, cifrado, verificado y reanudable.",
++      "premium": true,
++      "category": "network",
++      "tags": ["files", "p2p", "tor", "transfer"],
++      "features": ["Ofertas cifradas a cualquier usuario", "Descarga verificada y reanudable", "Integración con Katphi Chat y su bóveda"],
++      "trial_days": 7,
++      "requirements": {
++        "min_browser_version": "3.5.0",
++        "dependencies": ["cryptography"]
++      },
++      "permissions": ["network_access", "ui_modification", "clipboard"],
++      "icon": "katphi_files_icon.svg",
++      "download_url": "https://api.katphi.com/api/plugins/katphi_files/download",
++      "info_url": "https://api.katphi.com/api/plugins/katphi_files/info"
++    },
      "themes": {
        "name": "Advanced Theme System",
        "version": "1.0.0",
 diff --git a/unified_plugin_manager.py b/unified_plugin_manager.py
-index 2ede55b..27dd999 100644
+index 2ede55b..af529ea 100644
 --- a/unified_plugin_manager.py
 +++ b/unified_plugin_manager.py
-@@ -444,6 +444,13 @@ class UnifiedPluginManager(QObject):
+@@ -444,6 +444,27 @@ class UnifiedPluginManager(QObject):
                  "trial_days": 7
              },
  
 +            "katphi_tv": {
 +                "name": "Katphi TV",
 +                "free_features": [],
-+                "premium_features": ["watch", "broadcast", "chat"],
++                "premium_features": ["watch", "broadcast", "room_chat"],
++                "trial_days": 7
++            },
++
++            "katphi_chat": {
++                "name": "Katphi Chat",
++                "free_features": [],
++                "premium_features": ["messaging", "groups", "channels", "vault"],
++                "trial_days": 7
++            },
++
++            "katphi_files": {
++                "name": "Katphi Files",
++                "free_features": [],
++                "premium_features": ["send_files", "receive_files"],
 +                "trial_days": 7
 +            },
 +
