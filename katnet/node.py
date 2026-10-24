@@ -309,6 +309,8 @@ class NetNode:
             "network": self.settings.network,
             "tor": dict(self.tor.info(), help=install_help()) if self.tor else None,
             "onion": h.onion_addr,
+            "node_address": self.node_address(),
+            "bootstrap_count": len(self.settings.bootstrap),
             "node_id": b32(h.peer_id),
             "user_id": b32(self.user_key.public),
             "nickname": self.nick,
@@ -346,6 +348,48 @@ class NetNode:
                         "tx_kbps": round(c.tx.rate * 8 / 1000),
                         "tags": sorted(c.tags)})
         return out
+
+    # ── Conectar con otros nodos ─────────────────────────────────────────
+
+    def node_address(self) -> str:
+        """Dirección de este nodo para que otros se conecten (``id@host:puerto``).
+
+        En Tor es la dirección onion (cambia en cada sesión salvo con
+        «dirección fija»). Vacía mientras Tor no ha publicado el servicio."""
+        addrs = self.host.listen_addrs()
+        if not addrs:
+            return ""
+        addr = next((a for a in addrs if a.startswith("onion:")), addrs[0])
+        return f"{b32(self.host.peer_id)}@{addr.split(':', 1)[1]}"
+
+    async def connect_peer(self, entry: str, remember: bool = False) -> str:
+        """Conecta con un nodo por su dirección (``id@xxxx.onion:47100``).
+
+        Sirve para entrar en la red sin nodos de arranque: basta con la
+        dirección de cualquier usuario conectado. Con ``remember`` se guarda
+        como nodo de arranque."""
+        from .discovery import parse_bootstrap
+
+        try:
+            pid, addr = parse_bootstrap(entry)
+        except Exception:
+            raise ValueError("dirección de nodo no válida (formato: id@xxxx.onion:47100)")
+        if self.host.tor_only and not addr.startswith("onion:"):
+            raise ValueError("en la red Tor solo se puede conectar con direcciones .onion")
+        if pid == self.host.peer_id:
+            raise ValueError("esa es la dirección de este mismo nodo")
+        try:
+            conn = await (self.host.connect(pid, [addr]) if pid else self.host.dial_tcp(addr))
+        except Exception as e:
+            raise ConnectionError(f"no se pudo conectar con el nodo: {e}") from e
+        self.discovery.bootstrapped.set()
+        self.host.spawn(self.dht.bootstrap())
+        entry = entry.strip()
+        if remember and entry not in self.settings.bootstrap:
+            self.settings.update({"bootstrap": list(self.settings.bootstrap) + [entry]})
+            self.discovery.bootstrap_entries.append(entry)
+        self.emit("status", self.status())
+        return conn.short
 
     def profile(self) -> dict:
         d = {"user_id": b32(self.user_key.public), "nick": self.nick,

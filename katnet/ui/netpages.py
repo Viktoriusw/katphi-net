@@ -94,6 +94,38 @@ class NetworkPage(QWidget):
             self.labels[key] = lbl
             self.form.addRow(text, lbl)
         b.addWidget(g)
+
+        gc = QGroupBox("Conectar con otros usuarios")
+        gcv = QVBoxLayout(gc)
+        gcv.addWidget(muted(
+            "Para entrar en la red basta con la dirección de nodo de cualquier usuario conectado. "
+            "Pásale la tuya o pídele la suya y pégala aquí. Desde ese nodo se encuentran los demás."))
+        ar = QHBoxLayout()
+        self.my_addr = QLineEdit()
+        self.my_addr.setReadOnly(True)
+        self.my_addr.setPlaceholderText("Disponible cuando Tor esté conectado")
+        copy_addr = QPushButton("Copiar mi dirección")
+        copy_addr.clicked.connect(self._copy_addr)
+        ar.addWidget(self.my_addr, 1)
+        ar.addWidget(copy_addr)
+        gcv.addLayout(ar)
+        cr = QHBoxLayout()
+        self.peer_addr = QLineEdit()
+        self.peer_addr.setPlaceholderText("id@xxxx.onion:47100")
+        self.peer_addr.returnPressed.connect(self._connect_peer)
+        self.remember = QCheckBox("Recordar")
+        self.remember.setToolTip("Guardarlo como nodo de arranque para las próximas sesiones")
+        self.remember.setChecked(True)
+        go = QPushButton("Conectar")
+        go.clicked.connect(self._connect_peer)
+        cr.addWidget(self.peer_addr, 1)
+        cr.addWidget(self.remember)
+        cr.addWidget(go)
+        gcv.addLayout(cr)
+        self.connect_msg = muted("")
+        gcv.addWidget(self.connect_msg)
+        b.addWidget(gc)
+
         g2 = QGroupBox("Subida máxima")
         g2v = QVBoxLayout(g2)
         row = QHBoxLayout()
@@ -135,8 +167,24 @@ class NetworkPage(QWidget):
         self.timer.stop()
         super().hideEvent(e)
 
+    def _copy_addr(self) -> None:
+        if self.my_addr.text():
+            from PySide6.QtGui import QGuiApplication
+            QGuiApplication.clipboard().setText(self.my_addr.text())
+
+    def _connect_peer(self) -> None:
+        entry = self.peer_addr.text().strip()
+        if not entry:
+            return
+        self.connect_msg.setText("Conectando… (por Tor puede tardar hasta un minuto)")
+        self.bridge.call("connect_peer", entry, self.remember.isChecked(),
+                         on_done=lambda _r: (self.connect_msg.setText("Conectado."), self.peer_addr.clear()),
+                         on_error=lambda e: self.connect_msg.setText(esc(str(e))))
+
     def _status(self, st: dict) -> None:
         L = self.labels
+        if self.my_addr.text() != st.get("node_address", ""):
+            self.my_addr.setText(st.get("node_address", ""))
         L["node_id"].setText(st.get("node_id", "")[:20] + "…")
         L["node_id"].setToolTip(st.get("node_id", ""))
         L["user_id"].setText(st.get("user_id", ""))
@@ -238,6 +286,9 @@ class NetworkSection(SettingsSection):
         self.relay = QCheckBox("Hacer de relay para nodos detrás de NAT")
         self.upnp = QCheckBox("Abrir el puerto en el router con UPnP")
         self.lan = QCheckBox("Buscar nodos en la red local")
+        self.fixed = QCheckBox("Dirección fija (la misma en cada sesión)")
+        self.fixed.setToolTip("Útil para que otros te usen como nodo de arranque. A cambio, "
+                              "se puede reconocer a tu nodo entre sesiones.")
         self.port = QSpinBox()
         self.port.setRange(0, 65535)
         self.boot = QPlainTextEdit()
@@ -248,6 +299,7 @@ class NetworkSection(SettingsSection):
         f.addRow("Tor existente", self.tor_control)
         for cb in (self.relay, self.upnp, self.lan):
             f.addRow("", cb)
+        f.addRow("", self.fixed)
         f.addRow("Puerto P2P", self.port)
         f.addRow("Nodos de arranque", self.boot)
 
@@ -262,6 +314,7 @@ class NetworkSection(SettingsSection):
         self.relay.setChecked(s.get("relay_enabled", True))
         self.upnp.setChecked(s.get("upnp", True))
         self.lan.setChecked(s.get("lan_discovery", True))
+        self.fixed.setChecked(bool(s.get("persistent_identity", False)))
         self.port.setValue(int(s.get("listen_port", 47100)))
         self.boot.setPlainText("\n".join(s.get("bootstrap", [])))
 
@@ -270,6 +323,7 @@ class NetworkSection(SettingsSection):
                 "tor_control": self.tor_control.text().strip(),
                 "relay_enabled": self.relay.isChecked(), "upnp": self.upnp.isChecked(),
                 "lan_discovery": self.lan.isChecked(), "listen_port": self.port.value(),
+                "persistent_identity": self.fixed.isChecked(),
                 "bootstrap": [x.strip() for x in self.boot.toPlainText().splitlines() if x.strip()]}
 
 

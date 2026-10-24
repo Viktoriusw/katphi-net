@@ -211,6 +211,9 @@ class Directory:
             if self.rooms.pop(key, None) is not None:
                 self._notify()
             return True
+        # Copia propia: el anuncio está firmado y nadie debe poder alterarlo
+        # después (quien lo creó sigue actualizando sus datos)
+        ann = json.loads(json.dumps(ann))
         self.rooms[key] = RoomInfo(ann, time.time())
         try:
             node = unb64(ann["node"])

@@ -120,6 +120,8 @@ class Broadcast:
         self.meta = meta
 
     def _on_init(self, init: InitInfo) -> None:
+        if self.src is None:
+            return
         rec = InitRecord(init.iv, init.data, init.codecs).sign(self.room.key, self.src.sid)
         self.src.set_init(rec)
         v = init.video
@@ -140,6 +142,8 @@ class Broadcast:
         self.node.emit("broadcast", self.info())
 
     def _on_piece(self, info: PieceInfo, data: bytes) -> None:
+        if self.src is None:        # emisión ya parada; OBS aún envía
+            return
         piece = Piece(info, data).sign(self.room.key, self.src.sid)
         self.src.add_local_piece(piece)
         self.next_pn = info.pn + 1
@@ -204,7 +208,7 @@ class Broadcast:
                 "lang": r.lang[:8], "nsfw": bool(r.nsfw), "tags": r.tags[:8],
                 "nick": self.node.chat.nick[:32],
                 "viewers": self.node.viewer_count(r.key.public),
-                "rends": list(self.renditions.values()), "started": self.started_ms,
+                "rends": [dict(r) for r in self.renditions.values()], "started": self.started_ms,
                 "node": b64(self.node.host.peer_id), "addrs": self.node.host.listen_addrs(),
                 "live": live}
 
@@ -563,6 +567,46 @@ class TVFeature(Feature):
                 "watch_url": self.http.watch_url(rid, rendition),
                 "renditions": [r.get("r") for r in (ann or {}).get("rends", []) if isinstance(r, dict)],
                 "title": (ann or {}).get("title", ""), "found": ann is not None}
+
+    # ── Enlaces de sala ──────────────────────────────────────────────────
+
+    def room_link(self, room_id: str) -> str:
+        """Enlace para compartir una sala: ``ktv1/<sala>/<id>@<xxxx.onion:47100>``.
+
+        Lleva la dirección de este nodo, así que quien lo abre puede entrar
+        aunque no tenga ningún nodo de arranque configurado."""
+        rid = b32(parse_key(room_id))
+        addr = self.node.node_address()
+        if not addr:
+            raise RuntimeError("todavía no hay dirección: espera a que conecte Tor")
+        return f"ktv1/{rid}/{addr}"
+
+    @staticmethod
+    def parse_room_link(link: str):
+        """``ktv1/<sala>/<dirección del nodo>`` → (id de sala, dirección)."""
+        parts = (link or "").strip().split("/", 2)
+        if len(parts) != 3 or parts[0] != "ktv1" or "@" not in parts[2]:
+            raise ValueError("enlace de sala no válido")
+        try:
+            rid = b32(parse_key(parts[1]))
+        except Exception:
+            raise ValueError("enlace de sala no válido")
+        return rid, parts[2]
+
+    async def join_room_link(self, link: str) -> dict:
+        """Abre un enlace de sala: conecta con el nodo que lo compartió y trae su
+        lista de salas. Después se ve con ``watch``."""
+        rid, addr = self.parse_room_link(link)
+        await self.node.connect_peer(addr)
+        from katnet.discovery import parse_bootstrap
+        pid, _ = parse_bootstrap(addr)
+        conn = self.host.get(pid) if pid else None
+        if conn is not None:
+            await self.directory.sync_from(conn)
+        ann = await self.directory.lookup(parse_key(rid))
+        self._on_rooms_changed()
+        return {"room_id": rid, "found": ann is not None,
+                "title": (ann or {}).get("title", ""), "live": bool((ann or {}).get("live"))}
 
     async def ensure_watching(self, room: bytes, rendition: str,
                               ann: Optional[dict] = None) -> Optional[Swarm]:

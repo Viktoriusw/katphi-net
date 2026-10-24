@@ -205,3 +205,60 @@ def test_red_tor_privada_real(tmp_path):
         asyncio.run(asyncio.wait_for(main(), 420))
     finally:
         net.stop()
+
+
+@needs_ffmpeg
+def test_dos_equipos_sin_nodo_de_arranque(tmp_path):
+    """El caso real: emisor y espectador en Tor sin ningún nodo de arranque
+    configurado. Aislados no se ven; con el enlace de la sala (o la dirección
+    del nodo) el espectador se conecta directamente y ve la sala."""
+    async def main():
+        fake = FakeTor()
+        await fake.start()
+        ctl = {"tor_control": fake.control}
+        streamer = TVNode(tmp_path / "st", tor_settings(**ctl))
+        viewer = TVNode(tmp_path / "v", tor_settings(**ctl), enable_rtmp=False)
+        third = TVNode(tmp_path / "t", tor_settings(**ctl), enable_rtmp=False)
+        nodes = [streamer, viewer, third]
+        try:
+            for n in nodes:
+                await n.start()
+            assert await until(lambda: all(n.host.onion_addr for n in nodes), 15)
+            room = streamer.create_room("Sala sin arranque", "talk")
+            rid = room["room_id"]
+            info = await streamer.start_broadcast(rid)
+            proc = await obs(info, 40)
+            assert await until(lambda: streamer.broadcasts[rid].state == "live", 15)
+            await asyncio.sleep(2)
+            # Aislados: nadie encuentra la sala (lo que veía el usuario)
+            assert viewer.list_rooms() == [] and not viewer.host.connections
+            assert viewer.status()["connections"] == 0
+
+            # El emisor comparte el enlace de la sala; el espectador lo abre
+            link = streamer.room_link(rid)
+            assert link.startswith("ktv1/") and rid in link and ".onion:" in link
+            joined = await viewer.join_room_link(link)
+            assert joined["room_id"] == rid and joined["found"]
+            assert any(r["room_id"] == rid for r in viewer.list_rooms())
+            await viewer.watch(rid)
+            sw = list(viewer.watching[rid].values())[0]
+            assert await until(lambda: len(sw.store) >= 6, 40), sw.info()
+
+            # Conectar con un nodo por su dirección (página Red) y recordarlo
+            addr = viewer.node_address()
+            assert addr and addr.startswith(b32(viewer.host.peer_id) + "@")
+            await third.connect_peer(addr, remember=True)
+            assert addr in third.settings.bootstrap
+            assert await until(lambda: any(r["room_id"] == rid for r in third.list_rooms()), 20)
+            # Un enlace mal formado da un error claro
+            with pytest.raises(ValueError):
+                await viewer.join_room_link("ktv1/no-es-un-enlace")
+            assert fake.clearnet_attempts == []
+            assert_no_ips(nodes)
+            proc.kill()
+            await proc.wait()
+        finally:
+            for n in nodes:
+                await n.stop()
+            await fake.stop()
+    asyncio.run(asyncio.wait_for(main(), 150))

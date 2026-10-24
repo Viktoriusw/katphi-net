@@ -779,7 +779,7 @@ Para plugins **nuevos** usa siempre el patrón genérico de `PluginBase`
 
 ---
 
-## 9. Pendientes conocidos (a 23-10-2026)
+## 9. Pendientes conocidos (a 24-10-2026)
 
 1. **Autoría en `katphi-net`**: los 5 commits publicados figuran con autor «Claude» y llevan
    líneas `Co-Authored-By`/`Claude-Session`. Para dejar a Vic Ros como único autor:
@@ -787,12 +787,16 @@ Para plugins **nuevos** usa siempre el patrón genérico de `PluginBase`
    2. reescribir autor, committer y mensajes;
    3. `push --force-with-lease`.
    Solo con autorización explícita del propietario.
-2. **README de `katphi-net`**: dice que el ZIP se publica en `/api/plugins/<id>/download`;
-   el navegador descarga de `/api/plugins/<id>/file` y exige `/checksum`. Corregirlo.
+2. ~~README de `katphi-net` con `/download`~~: corregido (24-10-2026), ya indica `/file` y
+   `/checksum`.
 3. **Aplicar `integration/katphi-browser.patch`** en el navegador y dar de alta en el backend
    `katphi_tv`, `katphi_chat` y `katphi_files` (licencias + prueba de 7 días).
 4. **Desplegar puertas de Katphi Net** (nodos onion persistentes) y rellenar
-   `DEFAULT_BOOTSTRAP`.
+   `DEFAULT_BOOTSTRAP`. Mientras tanto, los usuarios se encuentran con el **enlace de sala**
+   (`ktv1/<sala>/<id>@<onion>:47100`, Emitir → «Invitar a espectadores») o pegando la
+   **dirección de nodo** de otro usuario en la página Red (`NetNode.connect_peer`). Sin
+   ninguna de las dos, cada nodo en Tor queda aislado y no ve salas (fallo reportado el
+   24-10-2026).
 5. **Tor en Windows** para Katphi Net: incluir `tor.exe` en `bin/` del ZIP o documentar el
    uso de un Tor existente.
 6. **Office Suite / Office Viewer**: decidir su `plugin_id` y si son gratuitos o premium, y

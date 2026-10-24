@@ -153,10 +153,10 @@ class KatphiTVPanel(KatphiPanelBase):
         watch.setProperty("role", "primary")
         watch.clicked.connect(lambda: self._watch_item(self.rooms_list.currentItem()))
         v.addWidget(watch)
-        g = QGroupBox("Entrar por ID")
+        g = QGroupBox("Entrar por ID o enlace")
         gv = QHBoxLayout(g)
         self.room_id_input = QLineEdit()
-        self.room_id_input.setPlaceholderText("ID de la sala")
+        self.room_id_input.setPlaceholderText("ID de la sala o enlace ktv1/…")
         go = QPushButton("Entrar")
         go.clicked.connect(self._watch_by_id)
         self.room_id_input.returnPressed.connect(self._watch_by_id)
@@ -221,6 +221,11 @@ class KatphiTVPanel(KatphiPanelBase):
         text = self.room_id_input.text().strip()
         if not text:
             return
+        if text.startswith("ktv1/"):
+            self.rooms_info.setText("Conectando con quien compartió el enlace…")
+            self.bridge.call("join_room_link", text, on_done=self._joined_link,
+                             on_error=lambda e: (self.rooms_info.setText(""), self._show_error(e)))
+            return
         try:
             from katnet.identity import b32, parse_key
             rid = b32(parse_key(text))
@@ -228,6 +233,29 @@ class KatphiTVPanel(KatphiPanelBase):
             QMessageBox.warning(self, "Katphi TV", "Ese ID de sala no es válido.")
             return
         self.open_player(rid, "", rid in {r["room_id"] for r in self._own})
+
+    def _joined_link(self, info: dict) -> None:
+        self.room_id_input.clear()
+        if not info.get("found"):
+            self.rooms_info.setText("Conectado, pero esa sala no está en directo ahora mismo.")
+            return
+        self.rooms_info.setText("")
+        self.open_player(info["room_id"], info.get("title", ""),
+                         info["room_id"] in {r["room_id"] for r in self._own})
+
+    def _copy_link(self) -> None:
+        if self.share_link.text():
+            QGuiApplication.clipboard().setText(self.share_link.text())
+
+    def _update_link(self) -> None:
+        r = self._selected_own()
+        if not hasattr(self, "share_link"):
+            return
+        if r is None or not (self.bridge.last_status or {}).get("node_address"):
+            self.share_link.clear()
+            return
+        self.bridge.call("room_link", r["room_id"], on_done=self.share_link.setText,
+                         on_error=lambda _e: self.share_link.clear())
 
     def _rooms_menu(self, pos) -> None:
         item = self.rooms_list.itemAt(pos)
@@ -312,6 +340,23 @@ class KatphiTVPanel(KatphiPanelBase):
         self.preview_btn = QPushButton("Ver mi emisión")
         self.preview_btn.clicked.connect(self._preview)
         v.addWidget(self.preview_btn)
+
+        g = QGroupBox("Invitar a espectadores")
+        gl = QVBoxLayout(g)
+        gl.addWidget(self._muted(
+            "Comparte este enlace: quien lo pegue en Salas, «Entrar por ID o enlace», se conecta "
+            "directamente contigo y ve la sala aunque todavía no esté conectado a la red. "
+            "Cambia en cada sesión, salvo con «Dirección fija» en Ajustes."))
+        lr = QHBoxLayout()
+        self.share_link = QLineEdit()
+        self.share_link.setReadOnly(True)
+        self.share_link.setPlaceholderText("Disponible cuando Tor esté conectado")
+        copy_link = QPushButton("Copiar enlace")
+        copy_link.clicked.connect(self._copy_link)
+        lr.addWidget(self.share_link, 1)
+        lr.addWidget(copy_link)
+        gl.addLayout(lr)
+        v.addWidget(g)
         help_lbl = QLabel(OBS_HELP)
         help_lbl.setWordWrap(True)
         help_lbl.setProperty("role", "muted")
@@ -352,6 +397,10 @@ class KatphiTVPanel(KatphiPanelBase):
     def _render_own(self) -> None:
         r = self._selected_own()
         st = self.bridge.last_status or {}
+        key = ((r or {}).get("room_id"), st.get("node_address"))
+        if key != getattr(self, "_link_key", None):
+            self._link_key = key
+            self._update_link()
         self.rtmp_url.setText(st.get("rtmp_url", ""))
         if r is None:
             self.own_id.setText("Crea una sala para emitir.")
@@ -464,8 +513,13 @@ class KatphiTVPanel(KatphiPanelBase):
                 return
             n = st.get("connections", 0)
             if n == 0:
-                self.rooms_info.setText("Buscando nodos de la red P2P… Si tarda, revisa los nodos "
-                                        "de arranque en Ajustes.")
+                self.rooms_info.setText(
+                    "No estás conectado con ningún otro nodo, así que no se ven salas. Pega aquí "
+                    "abajo el enlace de una sala que te hayan pasado, o conecta con otro usuario "
+                    "desde la página Red (su dirección de nodo)."
+                    if not st.get("bootstrap_count") else
+                    "Buscando nodos de la red P2P… Si tarda, revisa los nodos de arranque en "
+                    "Ajustes o conecta con otro usuario desde la página Red.")
 
     def _on_started(self) -> None:
         self._refresh_own()

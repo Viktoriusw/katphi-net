@@ -80,6 +80,30 @@ def test_plugin_emitir_y_ver(tmp_path, monkeypatch):
         assert wait(lambda: panel.rooms_list.count() == 1, 25)
         assert "Sala de la UI" in panel.rooms_list.item(0).text()
 
+        # Enlace para espectadores (Emitir) y dirección del nodo (Red)
+        assert wait(lambda: panel.share_link.text().startswith("ktv1/" + rid + "/"), 10)
+        net = window.pages["network"]
+        window.show_page("network")
+        assert wait(lambda: net.my_addr.text() == plugin.bridge.last_status["node_address"] != "", 5)
+        window.show_page("tv")
+        # Otro equipo sin nodos de arranque entra con ese enlace
+        from katnet.config import Settings
+        from katnet.node import NodeThread
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from nodes import make_node
+        other = NodeThread(lambda: make_node(
+            tmp_path / "otro", Settings(network="clear", listen_host="127.0.0.1", listen_port=0,
+                                        upnp=False, lan_discovery=False, bootstrap=[], dns_seeds=[],
+                                        announce_loopback=True),
+            chat=False, files=False, enable_rtmp=False, enable_http=False))
+        other.start()
+        try:
+            assert other.call(other.node.list_rooms).result(5) == []
+            joined = other.call(other.node.join_room_link, panel.share_link.text()).result(30)
+            assert joined["found"] and joined["title"] == "Sala de la UI"
+        finally:
+            other.stop()
+
         plugin.open_player(rid, "Sala de la UI", True)
         win = plugin.players[rid]
         frames, statuses = [0], []

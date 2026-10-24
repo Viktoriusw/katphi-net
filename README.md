@@ -196,8 +196,9 @@ El parche hace tres cosas:
 En el **backend**:
 
 - Dar de alta los tres plugins (licencias y prueba de 7 días cada uno).
-- Generar los ZIP con `python3 tools/package_plugins.py` y publicarlos en
-  `/api/plugins/<id>/download`. Cada ZIP lleva `<id>/plugin.py`, `plugin_info.json`,
+- Generar los ZIP con `python3 tools/package_plugins.py`. El navegador descarga cada ZIP de
+  `/api/plugins/<id>/file` y antes pide su SHA-256 a `/api/plugins/<id>/checksum`; sin
+  checksum válido no instala nada. Cada ZIP lleva `<id>/plugin.py`, `plugin_info.json`,
   `assets/`, `katnet/` y solo el paquete de su producto.
 
 Para desarrollar sin licencia, desde el código fuente:
@@ -213,6 +214,20 @@ cd .. && KATPHI_DEV=1 python3 main.py
 Los datos (claves, ajustes, bóveda por defecto) están en `~/.local/share/Katphi/katnet`
 (`%APPDATA%\Katphi\katnet` en Windows). La carpeta `katphi_tv` de la versión 1.0 se
 renombra sola.
+
+## Entrar en la red sin nodos de arranque
+
+Mientras no haya puertas desplegadas, dos usuarios pueden encontrarse igualmente:
+
+- **Enlace de sala** (Katphi TV → Emitir → «Invitar a espectadores»): `ktv1/<sala>/<nodo>`.
+  Quien lo pega en Salas → «Entrar por ID o enlace» se conecta directamente con el emisor,
+  recibe su lista de salas y ve el directo.
+- **Dirección de nodo** (página Red): `id@xxxx.onion:47100`. Cualquier usuario puede pasar la
+  suya; otro la pega en «Conectar con otros usuarios» (con «Recordar» queda como nodo de
+  arranque). Desde ese nodo se encuentran los demás.
+- La dirección onion cambia en cada sesión. Con «Dirección fija» en Ajustes → Red se mantiene
+  (útil para quien hace de punto de encuentro), a cambio de que su nodo sea reconocible entre
+  sesiones.
 
 ## Puertas de la red (hay que desplegarlas)
 
