@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
-from .identity import b64, unb64
+from .identity import b64, unb64, write_secret
 
 logger = logging.getLogger(__name__)
 
@@ -29,8 +29,12 @@ class PeerInfo:
 
 
 class Peerstore:
-    def __init__(self, path: Optional[Path] = None):
+    def __init__(self, path: Optional[Path] = None, only_fixed: bool = False):
         self.path = Path(path) if path else None
+        # En Tor solo se recuerdan nodos de dirección fija: los demás cambian de
+        # onion en cada sesión, y guardarlos dejaría en disco con quién se ha
+        # estado conectado sin ninguna utilidad.
+        self.only_fixed = only_fixed
         self.peers: Dict[bytes, PeerInfo] = {}
 
     def get(self, peer_id: bytes) -> PeerInfo:
@@ -86,8 +90,12 @@ class Peerstore:
         try:
             data = json.loads(self.path.read_text("utf-8"))
             for item in data.get("peers", []):
+                if self.only_fixed and not item.get("fix"):
+                    continue
                 pid = unb64(item["id"])
                 info = self.get(pid)
+                if item.get("fix"):
+                    info.caps = {"fix": True}
                 info.addrs = [a for a in item.get("addrs", []) if isinstance(a, str)][:MAX_ADDRS]
                 info.last_ok = float(item.get("last_ok", 0))
         except Exception as e:
@@ -96,14 +104,12 @@ class Peerstore:
     def save(self) -> None:
         if not self.path:
             return
-        good = sorted((p for p in self.peers.values() if p.last_ok and p.addrs),
+        good = sorted((p for p in self.peers.values() if p.last_ok and p.addrs
+                       and (p.caps.get("fix") or not self.only_fixed)),
                       key=lambda p: -p.last_ok)[:MAX_SAVED]
-        data = {"peers": [{"id": b64(p.peer_id), "addrs": p.addrs, "last_ok": p.last_ok}
-                          for p in good]}
+        data = {"peers": [{"id": b64(p.peer_id), "addrs": p.addrs, "last_ok": p.last_ok,
+                           **({"fix": True} if p.caps.get("fix") else {})} for p in good]}
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(data), "utf-8")
-            tmp.replace(self.path)
+            write_secret(self.path, json.dumps(data).encode("utf-8"))
         except Exception as e:
             logger.warning("No se pudo guardar el peerstore: %s", e)

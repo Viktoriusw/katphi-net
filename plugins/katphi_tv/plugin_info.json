@@ -1,10 +1,13 @@
 {
   "id": "katphi_tv",
   "name": "Katphi TV",
-  "version": "1.1.0",
+  "version": "1.1.2",
   "author": "Katphi Team",
   "description": "Televisión en directo P2P sobre Tor, sin servidor central: emite desde OBS y mira las salas de otros usuarios sin que nadie conozca tu IP.",
   "premium": true,
+  "price": 5,
+  "currency": "EUR",
+  "billing_cycle": "monthly",
   "trial_days": 7,
   "category": "network",
   "tags": [
@@ -23,7 +26,7 @@
     "Chat de sala con moderación y listas de bloqueo"
   ],
   "requirements": {
-    "min_browser_version": "3.5.0",
+    "min_browser_version": "3.6.0",
     "dependencies": [
       "cryptography"
     ],
@@ -31,6 +34,7 @@
       "tor"
     ]
   },
+  "min_browser_version": "3.6.0",
   "permissions": [
     "network_access",
     "ui_modification",

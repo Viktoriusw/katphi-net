@@ -206,7 +206,7 @@ class Broadcast:
         r = self.room
         return {"title": r.title[:120], "cat": r.category if r.category in CATEGORIES else "other",
                 "lang": r.lang[:8], "nsfw": bool(r.nsfw), "tags": r.tags[:8],
-                "nick": self.node.chat.nick[:32],
+                "nick": self.node.chat.nick_for(r.key.public)[:32],
                 "viewers": self.node.viewer_count(r.key.public),
                 "rends": [dict(r) for r in self.renditions.values()], "started": self.started_ms,
                 "node": b64(self.node.host.peer_id), "addrs": self.node.host.listen_addrs(),
@@ -268,6 +268,7 @@ class TVFeature(Feature):
         self.broadcasts: Dict[str, Broadcast] = {}
         self.armed: set = set()
         self.watching: Dict[str, Dict[str, Swarm]] = {}
+        self.rejected: Dict[str, str] = {}      # salas cuyo emisor firmó algo que no es vídeo
         self._watch_locks: Dict[str, asyncio.Lock] = {}
         self._rooms_dirty: Optional[asyncio.TimerHandle] = None
 
@@ -298,7 +299,9 @@ class TVFeature(Feature):
     def attach(self, node) -> None:
         super().attach(node)
         s = node.settings
-        self.blocklist = Blocklist(s)
+        # En Tor las listas se descargan solo por Tor (socks = None hasta que arranque)
+        self.blocklist = Blocklist(s, tor_socks=(lambda: node.host.tor_socks)
+                                   if node.tor_mode else None)
         self.directory = Directory(node.host, node.pubsub, node.dht,
                                    is_blocked=lambda ann: not self.blocklist.should_relay(ann))
         self.directory.listeners.append(self._on_rooms_changed)
@@ -309,6 +312,7 @@ class TVFeature(Feature):
             "chat", {"room_id": room, "event": ev, "data": data}))
         self.swarms = SwarmService(node.host, node.dht, upload_kbps=s.upload_kbps,
                                    super_peer_mode=s.super_peer)
+        self.swarms.on_media_rejected = lambda sw, reason: self.reject_room(sw.room, reason)
         self.rtmp = RtmpServer(self._authorize, host=s.rtmp_host, port=s.rtmp_port)
         self.http = HttpServer(self, port=s.http_port)
         self._load_rooms()
@@ -341,7 +345,7 @@ class TVFeature(Feature):
         await self.http.stop()
 
     def tick(self, n: int) -> None:
-        if n % 720 == 0:        # cada 6 horas
+        if n % 720 == 0 or self.blocklist.pending():     # cada 6 horas o al estar Tor listo
             asyncio.get_running_loop().run_in_executor(None, self.blocklist.refresh)
 
     def caps(self) -> dict:
@@ -353,6 +357,7 @@ class TVFeature(Feature):
             "rooms_online": len(self.directory.rooms),
             "rtmp_url": self.rtmp_url(),
             "ffmpeg": bool(ffmpeg_path()),
+            "rejected_rooms": dict(self.rejected),
             "watching": {rid: {r: sw.info() for r, sw in d.items()}
                          for rid, d in self.watching.items()},
             "broadcasts": {rid: bc.info() for rid, bc in self.broadcasts.items()},
@@ -389,9 +394,9 @@ class TVFeature(Feature):
         rc = self.chat.room(room)
         if rc is None:
             return 0
-        me = b64(self.user_key.public)
         now = time.time()
-        return sum(1 for u, t in rc.presence.items() if u != me and now - t < 120)
+        return sum(1 for u, t in rc.presence.items()
+                   if not self.chat.is_mine(rc, u) and now - t < 120)
 
     def rtmp_url(self) -> str:
         host = self.settings.rtmp_host
@@ -552,9 +557,28 @@ class TVFeature(Feature):
                 return "low"
         return "src" if "src" in rends or not rends else next(iter(rends))
 
+    def reject_room(self, room: bytes, reason: str) -> None:
+        """El emisor ha firmado datos que no son vídeo: se deja de ver la sala,
+        se oculta y no se reenvía durante esta sesión. No se guarda en disco: la
+        validación se aplica siempre, y así un fallo nuestro no la bloquea para
+        siempre."""
+        rid = b32(room)
+        if rid in self.rejected:
+            return
+        self.rejected[rid] = reason
+        logger.warning("Sala %s bloqueada: %s", short_id(room), reason)
+        self.blocklist.reject_room(b64(room))
+        if rid in self.watching:
+            self.host.spawn(self.stop_watching(rid))
+        self._on_rooms_changed()
+        self.emit("status", self.node.status())
+
     async def watch(self, room_id: str, quality: str = "auto") -> dict:
         room = parse_key(room_id)
         rid = b32(room)
+        if rid in self.rejected:
+            raise RuntimeError("Esta sala se ha bloqueado por seguridad: "
+                               "su emisor envía datos que no son vídeo.")
         ann = await self.directory.lookup(room)
         rendition = self._pick_rendition(ann, quality if quality != "auto" else self.settings.default_quality)
         # Una sola calidad a la vez por sala
@@ -611,10 +635,12 @@ class TVFeature(Feature):
     async def ensure_watching(self, room: bytes, rendition: str,
                               ann: Optional[dict] = None) -> Optional[Swarm]:
         rid = b32(room)
-        if rendition not in ("src", "low"):
+        if rendition not in ("src", "low") or rid in self.rejected:
             return None
         lock = self._watch_locks.setdefault(rid, asyncio.Lock())
         async with lock:
+            if rid in self.rejected:
+                return None
             # La sala propia en emisión se ve directamente desde el origen
             bc = self.broadcasts.get(rid)
             if bc is not None:

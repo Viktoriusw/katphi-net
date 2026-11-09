@@ -1,14 +1,24 @@
 """
 Ventana de reproducción de una sala: vídeo + chat + estado de la malla.
 
-El vídeo se reproduce con QtMultimedia (backend FFmpeg), que decodifica
-H.264/HEVC/AAC aunque el Qt WebEngine de PySide6 no lo haga. El flujo llega
-del servidor HTTP local del nodo. Si QtMultimedia no está disponible, se
-ofrece el reproductor HTML (MSE) en una pestaña o mpv/VLC.
+El flujo (H.264/AAC, lo que envía OBS) llega del servidor HTTP local del
+nodo. Katphi no distribuye decodificadores H.264/AAC, así que se usan los del
+sistema, igual que el reproductor integrado del navegador (native_player.py):
+
+  - Linux: libmpv del sistema (paquete libmpv2), a través de native_player.
+  - Windows/macOS: QtMultimedia con el backend nativo (Media Foundation /
+    AVFoundation), que el navegador activa al arrancar.
+
+Si libmpv no está, se intenta con QtMultimedia; si este tampoco puede
+decodificar el vídeo, se explica qué instalar. Siempre quedan el reproductor
+HTML (MSE) en una pestaña o mpv/VLC externos.
+
+KATNET_PLAYER=qt fuerza QtMultimedia (tests).
 """
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import subprocess
 import sys
@@ -30,6 +40,70 @@ try:
 except Exception as e:     # pragma: no cover - depende de la instalación
     logger.warning("QtMultimedia no disponible: %s", e)
     MULTIMEDIA = False
+
+
+def _native_player_module():
+    """native_player del navegador (Katphi 3.6+), o None."""
+    try:
+        import native_player
+    except Exception:
+        return None
+    return native_player
+
+
+def _make_mpv(parent):
+    """Motor libmpv del navegador (solo Linux), o None si no se puede usar."""
+    if not sys.platform.startswith("linux") or os.environ.get("KATNET_PLAYER") == "qt":
+        return None
+    np = _native_player_module()
+    if np is None or not hasattr(np, "_MpvBackend"):
+        return None
+    ok, reason = np.is_available()
+    if not ok:
+        logger.info("Reproductor: libmpv no disponible (%s); se usa QtMultimedia", reason)
+        return None
+    # yt-dlp se decide al crear libmpv y aquí nunca hace falta: solo se reproduce
+    # el flujo local, y es un programa que saldría a Internet sin pasar por Tor
+    page_urls = np.accepts_page_urls
+    np.accepts_page_urls = lambda: False
+    try:
+        mpv = np._MpvBackend(parent)
+    except Exception as e:
+        logger.warning("Reproductor: no se pudo iniciar libmpv: %s", e)
+        return None
+    finally:
+        np.accepts_page_urls = page_urls
+    # En directo: al acabarse el flujo hay que reconectar, no quedarse en el
+    # último fotograma
+    mpv._set("keep-open", "no")
+    if not _lock_down_mpv(np, mpv):
+        logger.warning("Reproductor: no se pudo restringir libmpv; no se usa")
+        mpv.shutdown()
+        return None
+    return mpv
+
+
+# Solo MP4: sin esto, libmpv detecta el formato por el contenido y una lista de
+# reproducción le haría conectarse a otra dirección fuera de Tor. El flujo ya
+# viene validado por el nodo; esta es una segunda barrera independiente.
+MPV_LOCKDOWN = {"demuxer": "lavf", "demuxer-lavf-format": "mov", "load-unsafe-playlists": "no"}
+
+
+def _lock_down_mpv(np, mpv) -> bool:
+    for name, value in MPV_LOCKDOWN.items():
+        err = np._libmpv.mpv_set_property_string(mpv.handle, name.encode(), value.encode())
+        if err < 0:
+            logger.warning("libmpv rechazó %s=%s (%s)", name, value, err)
+            return False
+    return True
+
+
+def decoder_hint() -> str:
+    np = _native_player_module()
+    hint = np.install_hint() if np is not None else ""
+    if not hint and sys.platform.startswith("linux"):
+        hint = "Instala libmpv desde tu distribución (Debian/Ubuntu: sudo apt install libmpv2)."
+    return hint
 
 
 def external_players():
@@ -58,6 +132,7 @@ class PlayerWindow(QWidget):
         self._retry.setSingleShot(True)
         self._retry.timeout.connect(self._reload)
         self._msg_ids = {}
+        self._rejected = False
         self.setWindowTitle(f"{self.title} — Katphi TV")
         self.resize(1280, 760)
         self._build()
@@ -88,9 +163,19 @@ class PlayerWindow(QWidget):
         top.addWidget(self.viewers_lbl)
         lv.addLayout(top)
 
-        if MULTIMEDIA:
+        self.mpv = _make_mpv(self)
+        self.player = None
+        self._decoder_missing = False
+        if self.mpv is not None:
+            self.video = self.mpv.widget()
+            self.video.setMinimumSize(320, 180)
+            self.mpv.errorOccurred.connect(self._on_mpv_error)
+            self.mpv.finished.connect(self._on_mpv_finished)
+            self.mpv.positionChanged.connect(self._on_mpv_position)
+            lv.addWidget(self.video, 1)
+        elif MULTIMEDIA:
             self.video = QVideoWidget()
-            self.video.setStyleSheet("background: #000;")
+            self.video.setStyleSheet("QWidget { background: #000; }")
             self.player = QMediaPlayer(self)
             self.audio = QAudioOutput(self)
             self.player.setAudioOutput(self.audio)
@@ -99,29 +184,27 @@ class PlayerWindow(QWidget):
             self.player.mediaStatusChanged.connect(self._on_media_status)
             lv.addWidget(self.video, 1)
         else:
-            self.player = None
             self.video = QLabel("QtMultimedia no está disponible en esta instalación.\n"
                                 "Usa «Abrir en pestaña» o un reproductor externo.")
             self.video.setAlignment(Qt.AlignCenter)
-            self.video.setStyleSheet("background: #000; color: #ccc;")
+            self.video.setStyleSheet("QWidget { background: #000; color: #ccc; }")
             lv.addWidget(self.video, 1)
 
         controls = QHBoxLayout()
         self.state_lbl = QLabel("Conectando con la sala…")
         self.state_lbl.setProperty("role", "muted")
         controls.addWidget(self.state_lbl, 1)
-        if MULTIMEDIA:
+        if self.mpv is not None or self.player is not None:
             self.mute_btn = QPushButton("Silenciar")
             self.mute_btn.setCheckable(True)
-            self.mute_btn.toggled.connect(lambda m: (self.audio.setMuted(m),
-                                                     self.mute_btn.setText("Activar sonido" if m else "Silenciar")))
+            self.mute_btn.toggled.connect(self._set_muted)
             controls.addWidget(self.mute_btn)
             self.volume = QSlider(Qt.Horizontal)
             self.volume.setRange(0, 100)
             self.volume.setValue(80)
             self.volume.setFixedWidth(100)
-            self.volume.valueChanged.connect(lambda v: self.audio.setVolume(v / 100))
-            self.audio.setVolume(0.8)
+            self.volume.valueChanged.connect(self._set_volume)
+            self._set_volume(80)
             controls.addWidget(self.volume)
         self.quality_box = QComboBox()
         self.quality_box.addItem("Calidad automática", "auto")
@@ -171,7 +254,7 @@ class PlayerWindow(QWidget):
         row.addWidget(self.input, 1)
         row.addWidget(send)
         rv.addLayout(row)
-        hint = QLabel("Los mensajes van firmados con tu clave y viajan por la red P2P.")
+        hint = QLabel("Los mensajes van firmados con una clave solo de esta sala y viajan por la red P2P.")
         hint.setProperty("role", "muted")
         hint.setWordWrap(True)
         rv.addWidget(hint)
@@ -218,9 +301,27 @@ class PlayerWindow(QWidget):
     def _on_watch_error(self, err) -> None:
         self.state_lbl.setText(f"No se pudo entrar en la sala: {err}")
 
+    def _set_muted(self, muted: bool) -> None:
+        if self.mpv is not None:
+            self.mpv.set_muted(muted)
+        elif self.player is not None:
+            self.audio.setMuted(muted)
+        self.mute_btn.setText("Activar sonido" if muted else "Silenciar")
+
+    def _set_volume(self, value: int) -> None:
+        if self.mpv is not None:
+            self.mpv.set_volume(value)
+        elif self.player is not None:
+            self.audio.setVolume(value / 100)
+
     def _reload(self) -> None:
         url = self.info.get("url")
-        if not url or self.player is None:
+        if not url or self._rejected:
+            return
+        if self.mpv is not None:
+            self.mpv.play(url)
+            return
+        if self.player is None:
             return
         self.player.stop()
         self.player.setSource(QUrl())
@@ -230,9 +331,36 @@ class PlayerWindow(QWidget):
     def _on_error(self, error, text="") -> None:
         if self.player is None or error == QMediaPlayer.NoError:
             return
-        logger.info("Reproductor: %s", text or self.player.errorString())
+        text = text or self.player.errorString()
+        logger.info("Reproductor: %s", text)
+        low = text.lower()
+        if "decoder" in low or "codec" in low:
+            # QtMultimedia sin H.264 (builds sin códecs patentados): reintentar
+            # no sirve de nada hasta que haya un decodificador en el sistema
+            if not self._decoder_missing:
+                self._decoder_missing = True
+                hint = decoder_hint()
+                self.state_lbl.setText(
+                    "Este equipo no tiene un decodificador de vídeo H.264 que Katphi pueda usar."
+                    + (f"\n{hint}" if hint else "")
+                    + "\nMientras tanto puedes usar «Abrir en…».")
+                self.state_lbl.setWordWrap(True)
+            return
         self.state_lbl.setText("Esperando vídeo… (reintentando)")
         self._retry.start(3000)
+
+    def _on_mpv_error(self, text: str) -> None:
+        logger.info("Reproductor (libmpv): %s", text)
+        self.state_lbl.setText("Esperando vídeo… (reintentando)")
+        self._retry.start(3000)
+
+    def _on_mpv_finished(self) -> None:
+        self.state_lbl.setText("Reconectando…")
+        self._retry.start(1500)
+
+    def _on_mpv_position(self, _seconds: float) -> None:
+        if self.state_lbl.text() != "En directo":
+            self.state_lbl.setText("En directo")
 
     def _on_media_status(self, status) -> None:
         if status in (QMediaPlayer.EndOfMedia, QMediaPlayer.InvalidMedia):
@@ -264,7 +392,10 @@ class PlayerWindow(QWidget):
         if sys.platform == "win32":
             kwargs["creationflags"] = getattr(subprocess, "DETACHED_PROCESS", 0)
         try:
-            subprocess.Popen([exe, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kwargs)
+            args = [exe, url]
+            if os.path.basename(exe).lower().startswith("mpv"):
+                args[1:1] = ["--demuxer=lavf", "--demuxer-lavf-format=mov", "--ytdl=no"]
+            subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kwargs)
         except Exception as e:
             QMessageBox.warning(self, "Katphi TV", f"No se pudo abrir el reproductor: {e}")
 
@@ -274,7 +405,23 @@ class PlayerWindow(QWidget):
 
     # ── Estado ───────────────────────────────────────────────────────────
 
+    def _block_playback(self) -> None:
+        """El emisor envía datos que no son vídeo: se corta y se explica."""
+        self._rejected = True
+        self._retry.stop()
+        if self.mpv is not None:
+            self.mpv._command("stop")
+        elif self.player is not None:
+            self.player.stop()
+        self.state_lbl.setWordWrap(True)
+        self.state_lbl.setText("Sala bloqueada por seguridad: su emisor envía datos que no son "
+                               "vídeo. No se ha reproducido nada y no se reenvía a otros.")
+
     def _on_status(self, st: dict) -> None:
+        if self.room_id in st.get("rejected_rooms", {}):
+            if not self._rejected:
+                self._block_playback()
+            return
         bc = st.get("broadcasts", {}).get(self.room_id)
         watching = st.get("watching", {}).get(self.room_id, {})
         sw = None
@@ -390,6 +537,8 @@ class PlayerWindow(QWidget):
 
     def closeEvent(self, event) -> None:
         self._retry.stop()
+        if self.mpv is not None:
+            self.mpv.shutdown()
         if self.player is not None:
             self.player.stop()
             self.player.setSource(QUrl())

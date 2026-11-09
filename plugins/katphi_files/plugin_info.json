@@ -1,10 +1,13 @@
 {
   "id": "katphi_files",
   "name": "Katphi Files",
-  "version": "1.1.0",
+  "version": "1.1.2",
   "author": "Katphi Team",
   "description": "Envío de archivos P2P sobre Tor, cifrado, verificado bloque a bloque y reanudable, sin servidores ni límites de tamaño.",
   "premium": true,
+  "price": 2,
+  "currency": "EUR",
+  "billing_cycle": "monthly",
   "trial_days": 7,
   "category": "network",
   "tags": [
@@ -22,7 +25,7 @@
     "Con Katphi Chat: adjuntos en los mensajes y archivos guardados cifrados en la bóveda"
   ],
   "requirements": {
-    "min_browser_version": "3.5.0",
+    "min_browser_version": "3.6.0",
     "dependencies": [
       "cryptography"
     ],
@@ -30,6 +33,7 @@
       "tor"
     ]
   },
+  "min_browser_version": "3.6.0",
   "permissions": [
     "network_access",
     "ui_modification",

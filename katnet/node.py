@@ -22,6 +22,7 @@ import asyncio
 import concurrent.futures
 import inspect
 import logging
+import os
 import threading
 import time
 from pathlib import Path
@@ -44,7 +45,7 @@ from .users import Users
 
 logger = logging.getLogger(__name__)
 
-VERSION = "1.1.0"
+VERSION = "1.1.2"
 FEATURE_TICK = 30
 
 BASE_LIVE_SETTINGS = {"upload_kbps", "relay_enabled", "nickname"}
@@ -57,6 +58,10 @@ class NetNode:
                  features: Optional[List[FeatureSpec]] = None):
         self.data_dir = Path(data_dir) if data_dir else default_data_dir()
         self.data_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(self.data_dir, 0o700)      # claves, salas y nodos: solo para este usuario
+        except OSError:
+            pass
         self.settings = settings or Settings.load(self.data_dir)
         if settings is not None and settings._path is None:
             settings._path = self.data_dir / "settings.json"
@@ -85,7 +90,8 @@ class NetNode:
         tor = self.tor_mode
         # En la red Tor los peers recordados son direcciones onion; si la
         # identidad es efímera, también lo son las de la sesión anterior
-        self.peerstore = Peerstore(self.data_dir / ("peers_tor.json" if tor else "peers.json"))
+        self.peerstore = Peerstore(self.data_dir / ("peers_tor.json" if tor else "peers.json"),
+                                   only_fixed=tor)
         self.host = Host(self.node_key,
                          listen_host="127.0.0.1" if tor else s.listen_host,
                          listen_port=0 if tor else s.listen_port,
@@ -118,6 +124,8 @@ class NetNode:
         caps = {"relay": bool(self.relay_service.active and self.host.reachable),
                 "reach": bool(self.host.reachable), "sp": False,
                 "up": self.settings.upload_kbps, "dht": True}
+        if self.settings.persistent_identity:
+            caps["fix"] = True      # dirección estable: se puede recordar entre sesiones
         for f in self.features.values():
             caps.update(f.caps())
         return caps
@@ -193,6 +201,8 @@ class NetNode:
     async def start(self) -> None:
         self._loop = asyncio.get_running_loop()
         self.peerstore.load()
+        if self.tor_mode:
+            self.peerstore.save()   # borra del disco lo que dejaron versiones anteriores
         await self.host.start()
         self.dht.start()
         self.pubsub.start()

@@ -29,12 +29,13 @@ import collections
 import logging
 import random
 import time
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from katnet.host import Connection, Host, RequestError
 from katnet.identity import KeyPair, b64, dht_key, short_id, unb64
 from katnet.kademlia import DHT, decode_peer, encode_peer
 from katnet.ratelimit import RateMeter
+from ..media.validate import MediaRejected, validate_init, validate_piece
 from .piece import InitRecord, Piece, swarm_id
 
 logger = logging.getLogger(__name__)
@@ -116,6 +117,7 @@ class Swarm:
         self.stats = {"ok": 0, "bad": 0, "dup": 0, "pushed": 0, "served": 0}
         self.started = time.monotonic()
         self.closed = False
+        self.rejected: Optional[str] = None     # el emisor firmó algo que no es vídeo
 
     # ── Ciclo de vida ────────────────────────────────────────────────────
 
@@ -518,7 +520,22 @@ class Swarm:
         if not self._providing and not self.is_source and len(self.store) >= 4:
             self.host.spawn(self._provide())
 
+    def _reject_media(self, reason: str) -> None:
+        """Datos con firma válida del emisor que no son vídeo: la sala es
+        maliciosa (el vecino que los trae puede ser inocente, así que no se le
+        penaliza). No se guardan, no se reenvían y no llegan al reproductor."""
+        self.stats["bad"] += 1
+        if self.rejected is not None:
+            return
+        self.rejected = reason
+        logger.warning("[%s] sala rechazada: datos que no son vídeo (%s)", self.sidh[:6], reason)
+        callback = self.service.on_media_rejected
+        if callback is not None:
+            callback(self, reason)
+
     def _receive(self, piece: Piece, sender: Neighbour) -> None:
+        if self.rejected is not None:
+            return
         pn = piece.pn
         if pn in self.store:
             self.stats["dup"] += 1
@@ -533,6 +550,11 @@ class Swarm:
             conn = self.host.get(sender.peer_id)
             if conn:
                 conn.close("trozo con firma no válida")
+            return
+        try:
+            validate_piece(piece.data)
+        except MediaRejected as e:
+            self._reject_media(str(e))
             return
         sender.rx.add(len(piece.data))
         sender.have.add(pn)
@@ -640,6 +662,11 @@ class Swarm:
             logger.warning("[%s] init con firma no válida de %s", self.sidh[:6], conn.short)
             self.host.peerstore.ban(nbr.peer_id, 3600)
             conn.close("init con firma no válida")
+            return
+        try:
+            validate_init(rec.data, rec.codecs)
+        except MediaRejected as e:
+            self._reject_media(str(e))
             return
         self._store_init(rec)
 
@@ -895,6 +922,7 @@ class SwarmService:
         self.upload_kbps = upload_kbps
         self.super_peer_mode = super_peer_mode      # auto | on | off
         self.swarms: Dict[str, Swarm] = {}
+        self.on_media_rejected: Optional[Callable[[Swarm, str], None]] = None
         for t, fn in (("sw.join", self._on_join), ("sw.req", self._on_req),
                       ("sw.init", self._on_init), ("sw.push", self._on_push)):
             host.set_handler(t, fn)

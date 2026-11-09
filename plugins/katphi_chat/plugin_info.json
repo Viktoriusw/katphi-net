@@ -1,10 +1,13 @@
 {
   "id": "katphi_chat",
   "name": "Katphi Chat",
-  "version": "1.1.0",
+  "version": "1.1.2",
   "author": "Katphi Team",
   "description": "Mensajería P2P sobre Tor cifrada de extremo a extremo (chats, grupos, canales e invitaciones) y bóveda cifrada en tu disco con el tamaño que elijas.",
   "premium": true,
+  "price": 2,
+  "currency": "EUR",
+  "billing_cycle": "monthly",
   "trial_days": 7,
   "category": "communication",
   "tags": [
@@ -23,7 +26,7 @@
     "Con Katphi Files: adjuntos guardados cifrados en la bóveda"
   ],
   "requirements": {
-    "min_browser_version": "3.5.0",
+    "min_browser_version": "3.6.0",
     "dependencies": [
       "cryptography"
     ],
@@ -31,6 +34,7 @@
       "tor"
     ]
   },
+  "min_browser_version": "3.6.0",
   "permissions": [
     "network_access",
     "ui_modification",

@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 class KatnetPlugin(PluginBase):
     PLUGIN_ID = ""
     NAME = ""
-    VERSION = "1.1.0"
+    VERSION = "1.1.2"
     DESCRIPTION = ""
     TOOLTIP = ""
     ICON_PATH = ""

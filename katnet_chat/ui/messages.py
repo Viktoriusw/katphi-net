@@ -189,7 +189,7 @@ class MessageWidget(QWidget):
         v.setSpacing(4)
         if group and not out:
             name = label(msg.get("nick") or msg.get("from", "")[:8])
-            name.setStyleSheet(f"color: {c['accent']}; font-weight: 600; font-size: 12px;")
+            name.setStyleSheet(f"QWidget {{ color: {c['accent']}; font-weight: 600; font-size: 12px; }}")
             v.addWidget(name)
         if msg.get("deleted"):
             t = label("Mensaje eliminado", "knMuted")
@@ -203,7 +203,7 @@ class MessageWidget(QWidget):
                 qv.setContentsMargins(8, 2, 4, 2)
                 qv.setSpacing(0)
                 who = label(quoted.get("nick") or ("Tú" if quoted.get("out") else ""))
-                who.setStyleSheet(f"color: {c['accent']}; font-size: 12px; font-weight: 600;")
+                who.setStyleSheet(f"QWidget {{ color: {c['accent']}; font-size: 12px; font-weight: 600; }}")
                 qt = label((quoted.get("text") or (quoted.get("file") or {}).get("name") or "")[:140], "knMuted")
                 qt.setWordWrap(True)
                 self.wraps.append(qt)
@@ -405,7 +405,8 @@ class ChatView(QWidget):
         self.list.clear()
         self._cancel_reply()
         self.update_header(conv)
-        self.bridge.call("messages", conv["id"], 80, on_done=self._loaded)
+        cid = conv["id"]
+        self.bridge.call("messages", cid, 80, on_done=lambda msgs: self._loaded(msgs, cid))
         if conv.get("unread"):
             self.bridge.call("mark_read", conv["id"])
         self.input.setFocus()
@@ -435,12 +436,28 @@ class ChatView(QWidget):
                               else "Solo los administradores pueden publicar en este canal.")
         self.info_btn.setVisible(conv["kind"] != "dm" and not conv.get("removed"))
 
-    def _loaded(self, msgs: List[dict]) -> None:
+    def _loaded(self, msgs: List[dict], conv_id: Optional[str] = None) -> None:
+        # Respuesta de otra conversación (se cambió de chat antes de que llegara)
+        if conv_id is not None and (not self.conv or self.conv["id"] != conv_id):
+            return
         for m in msgs:
+            # Un mensaje en directo (add_message) puede haber llegado entre
+            # open() y esta respuesta: no se duplica, y el historial se coloca
+            # en su sitio por fecha.
+            if m["id"] in self.items:
+                continue
             self.msgs[m["id"]] = m
-        for m in msgs:
-            self._append(m, scroll=False)
+            self._insert(self._row_for(m), m)
         QTimer.singleShot(0, self.list.scrollToBottom)
+
+    def _row_for(self, m: dict) -> int:
+        """Fila donde va m para mantener el orden por fecha."""
+        ts = m.get("ts", 0)
+        for row in range(self.list.count()):
+            other = self.msgs.get(self.list.item(row).data(Qt.UserRole))
+            if other is not None and other.get("ts", 0) > ts:
+                return row
+        return self.list.count()
 
     def _scrolled(self, value: int) -> None:
         if value == 0 and not self._loading and self.conv and self.list.count() >= 80:
@@ -448,10 +465,14 @@ class ChatView(QWidget):
                           if self.list.item(i).data(Qt.UserRole) in self.msgs), None)
             if first:
                 self._loading = True
-                self.bridge.call("messages", self.conv["id"], 80, first["ts"], on_done=self._older)
+                cid = self.conv["id"]
+                self.bridge.call("messages", cid, 80, first["ts"],
+                                 on_done=lambda msgs: self._older(msgs, cid))
 
-    def _older(self, msgs: List[dict]) -> None:
+    def _older(self, msgs: List[dict], conv_id: Optional[str] = None) -> None:
         self._loading = False
+        if conv_id is not None and (not self.conv or self.conv["id"] != conv_id):
+            return
         bar = self.list.verticalScrollBar()
         old_max = bar.maximum()
         for i, m in enumerate(msgs):

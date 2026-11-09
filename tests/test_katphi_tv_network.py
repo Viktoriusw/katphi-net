@@ -18,6 +18,7 @@ from katnet.identity import KeyPair, b32  # noqa: E402
 from katnet.kademlia import DHT  # noqa: E402
 from katnet_tv.core.media.segmenter import PieceInfo  # noqa: E402
 from nodes import TVNode  # noqa: E402
+from mediafixtures import valid_init, valid_piece  # noqa: E402
 from katnet_tv.core.stream.piece import InitRecord, Piece  # noqa: E402
 from katnet_tv.core.stream.swarm import SwarmService  # noqa: E402
 
@@ -135,13 +136,13 @@ def test_nodo_que_altera_el_video_queda_bloqueado():
             await h.start()
         room = KeyPair()
         src = ss.open(room.public, "src", room)
-        src.set_init(InitRecord(0, b"init", "avc1.64001e").sign(room, src.sid))
+        src.set_init(InitRecord(0, valid_init(), "avc1.64001e").sign(room, src.sid))
         await hm.connect(hs.peer_id, [f"tcp:127.0.0.1:{hs.listen_port}"])
         mid = sm.open(room.public, "src")
         assert await mid.join(hs.peer_id)
         for pn in range(6):
             info = PieceInfo(pn, pn // 4, pn % 4, 1 if pn % 4 == 0 else 0, pn * 500, 500, 0)
-            src.add_local_piece(Piece(info, os.urandom(2000)).sign(room, src.sid))
+            src.add_local_piece(Piece(info, valid_piece(pn, os.urandom(2000))).sign(room, src.sid))
         assert await until(lambda: len(mid.store) == 6, 10)
 
         # El nodo intermedio empieza a servir vídeo alterado

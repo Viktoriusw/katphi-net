@@ -19,6 +19,7 @@ import collections
 import hashlib
 import logging
 import random
+import secrets
 import struct
 import time
 from dataclasses import dataclass
@@ -89,7 +90,6 @@ class PubSub:
         self.history: collections.deque = collections.deque([[] for _ in range(MCACHE_HISTORY)],
                                                             maxlen=MCACHE_HISTORY)
         self.penalty: Dict[bytes, float] = {}
-        self._seq = int(time.time() * 1_000_000)
         self._task: Optional[asyncio.Task] = None
         host.set_handler("ps.sub", self._on_sub)
         host.set_handler("ps.msg", self._on_msg)
@@ -211,10 +211,12 @@ class PubSub:
     def publish(self, topic: str, data: bytes, keypair: KeyPair) -> Message:
         if len(data) > MAX_DATA:
             raise ValueError("mensaje demasiado grande")
-        self._seq = max(self._seq + 1, int(time.time() * 1_000_000))
+        # Aleatoria: un contador por nodo delataría que dos claves distintas
+        # publican desde el mismo equipo (y a qué hora arrancó)
+        seq = secrets.randbits(63)
         ts = int(time.time() * 1000)
-        sig = keypair.sign(signed_bytes(topic, keypair.public, self._seq, ts, data))
-        msg = Message(topic, keypair.public, self._seq, ts, data, sig)
+        sig = keypair.sign(signed_bytes(topic, keypair.public, seq, ts, data))
+        msg = Message(topic, keypair.public, seq, ts, data, sig)
         self._mark_seen(msg)
         if topic in self.subs:
             peers = set(self.mesh.get(topic, set()))

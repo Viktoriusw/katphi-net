@@ -37,6 +37,8 @@ def test_plugin_emitir_y_ver(tmp_path, monkeypatch):
         "network": "clear", "bootstrap": [], "dns_seeds": [], "upnp": False, "lan_discovery": False,
         "listen_port": 0, "rtmp_port": 0, "low_quality": False}))
     qp.use_data_dir(monkeypatch, data)
+    # Este test cuenta fotogramas de QMediaPlayer; libmpv se prueba aparte
+    monkeypatch.setenv("KATNET_PLAYER", "qt")
     qp.app()
 
     def wait(cond, timeout=30):
@@ -111,9 +113,15 @@ def test_plugin_emitir_y_ver(tmp_path, monkeypatch):
             lambda _f: frames.__setitem__(0, frames[0] + 1))
         win.player.mediaStatusChanged.connect(lambda st: statuses.append(st))
         # Más de 6 s de vídeo seguido: varios segmentos, sin "fin del medio"
-        assert wait(lambda: frames[0] > 200, 45), (frames[0], statuses, win.player.errorString())
-        assert QMediaPlayer.EndOfMedia not in statuses
-        assert win.player.duration() > 3600 * 1000
+        assert wait(lambda: frames[0] > 200 or win._decoder_missing, 45), \
+            (frames[0], statuses, win.player.errorString())
+        if win._decoder_missing:
+            # QtMultimedia sin H.264 (como en los builds oficiales): se explica
+            # qué instalar en vez de reintentar sin fin
+            assert "decodificador" in win.state_lbl.text()
+        else:
+            assert QMediaPlayer.EndOfMedia not in statuses
+            assert win.player.duration() > 3600 * 1000
 
         plugin.bridge.call("send_chat", rid, "hola desde la interfaz")
         assert wait(lambda: win.chat.count() > 0, 10)

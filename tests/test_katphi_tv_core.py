@@ -365,7 +365,7 @@ def test_chat_moderacion_y_ritmo():
         texts = [d["text"] for ev, d in events[3] if ev == "message"]
         assert texts == ["hola"]
         # El dueño banea al usuario 1: sus mensajes ya no llegan a nadie
-        spammer = b64(chats[1].user_key.public)
+        spammer = b64(chats[1].key_for(room.public).public)
         chats[0].ban(room.public, spammer)
         await asyncio.sleep(1)
         assert chats[3].room(room.public).is_banned(spammer)
@@ -374,7 +374,7 @@ def test_chat_moderacion_y_ritmo():
         await asyncio.sleep(1)
         assert "spam" not in [d["text"] for ev, d in events[3] if ev == "message"]
         # Un moderador nombrado por el dueño puede borrar mensajes
-        mod = b64(chats[2].user_key.public)
+        mod = b64(chats[2].key_for(room.public).public)
         chats[0].set_moderation(room.public, {mod}, chats[0].room(room.public).bans)
         await asyncio.sleep(1)
         assert chats[2].can_moderate(room.public)

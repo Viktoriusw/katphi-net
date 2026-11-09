@@ -160,3 +160,53 @@ def test_zips_instalados_juntos_y_por_separado(tmp_path):
     r = subprocess.run([sys.executable, "-P", str(script), qp.BROWSER, str(plugins_dir), str(data)],
                        cwd=str(tmp_path), env=env, capture_output=True, text=True, timeout=180)
     assert r.returncode == 0 and "OK" in r.stdout, r.stdout[-3000:] + r.stderr[-6000:]
+
+
+MIXED = r'''
+(data / "settings.json").write_text(json.dumps({"network": "clear", "bootstrap": [], "dns_seeds": [],
+    "upnp": False, "lan_discovery": False, "listen_port": 0, "rtmp_port": 0, "low_quality": False,
+    "listen_host": "127.0.0.1"}))
+b = Browser()
+# Katphi Chat (núcleo antiguo) arranca antes que Katphi TV (núcleo nuevo)
+m_chat, chat = load("katphi_chat")
+import katnet.config as cfg, katnet.node as nodemod
+cfg.default_data_dir = nodemod.default_data_dir = lambda: data
+assert "katphi_tv" in sys.modules["katnet"].__file__, sys.modules["katnet"].__file__
+m_tv, tv = load("katphi_tv")
+br = tv.runtime.bridge
+assert pump(20, lambda: br.ready and br.features == ["chat", "tv"]), br.features
+assert pump(10, lambda: br.last_status.get("node_address")), br.last_status
+print("OK")
+'''
+
+
+@pytest.mark.skipif(not qp.have_browser(), reason="katphi-browser no encontrado")
+@pytest.mark.parametrize("nested", [False, True])
+def test_plugin_sin_actualizar_no_impone_su_nucleo(tmp_path, nested):
+    """Caso real (2026-11-07): Katphi Chat con un katnet antiguo cargaba primero
+    y Katphi TV se quedaba sin dirección de nodo, así que nunca aparecía el
+    enlace para compartir la sala. Ahora se usa el katnet más nuevo instalado,
+    también con la estructura anidada que deja la tienda (<id>/<id>/)."""
+    pytest.importorskip("PySide6.QtWidgets")
+    plugins_dir = tmp_path / "plugins"
+    plugins_dir.mkdir()
+    for path in package_plugins.main():
+        pid = os.path.basename(path).rsplit("-", 1)[0]
+        if pid == "katphi_files":
+            continue
+        zipfile.ZipFile(path).extractall(plugins_dir / pid if nested else plugins_dir)
+    node_py = plugins_dir / "katphi_chat" / ("katphi_chat" if nested else "") / "katnet" / "node.py"
+    src = node_py.read_text("utf-8")
+    old = next(line for line in src.splitlines() if line.startswith("VERSION = "))
+    node_py.write_text(src.replace(old, 'VERSION = "1.1.0"'), "utf-8")
+    script = tmp_path / "run.py"
+    load_dir = 'plugins_dir / pid / pid' if nested else 'plugins_dir / pid'
+    script.write_text(SCRIPT.replace('path = plugins_dir / pid / "plugin.py"',
+                                     f'path = {load_dir} / "plugin.py"') + GUARD + MIXED)
+    data = tmp_path / "data"
+    data.mkdir()
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    env["HOME"] = str(tmp_path)
+    r = subprocess.run([sys.executable, "-P", str(script), qp.BROWSER, str(plugins_dir), str(data)],
+                       cwd=str(tmp_path), env=env, capture_output=True, text=True, timeout=180)
+    assert r.returncode == 0 and "OK" in r.stdout, r.stdout[-3000:] + r.stderr[-6000:]

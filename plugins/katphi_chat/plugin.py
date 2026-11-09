@@ -13,16 +13,57 @@ import os
 import sys
 
 PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
-if PLUGIN_DIR not in sys.path:      # katnet y katnet_chat van dentro del plugin
-    sys.path.insert(0, PLUGIN_DIR)
+KATNET_PLUGINS = ("katphi_tv", "katphi_chat", "katphi_files")
+
+
+def _katnet_version(base: str) -> tuple:
+    """Versión del núcleo katnet que hay en ``base`` (sin importarlo), o ()."""
+    try:
+        with open(os.path.join(base, "katnet", "node.py"), encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("VERSION = "):
+                    return tuple(int(x) for x in line.split('"')[1].split("."))
+    except (OSError, ValueError, IndexError):
+        pass
+    return ()
+
+
+def _newest_katnet() -> str:
+    """Cada plugin de Katphi Net lleva su copia de katnet y Python solo carga
+    una (la del primer plugin que arranca): se usa la más nueva de las
+    instaladas, para que un plugin sin actualizar no deje a los demás con un
+    núcleo antiguo."""
+    root = os.path.dirname(PLUGIN_DIR)
+    if os.path.basename(root) == os.path.basename(PLUGIN_DIR):   # ZIP instalado: <id>/<id>/
+        root = os.path.dirname(root)
+    best, best_v = PLUGIN_DIR, _katnet_version(PLUGIN_DIR)
+    for pid in KATNET_PLUGINS:
+        for base in (os.path.join(root, pid, pid), os.path.join(root, pid)):
+            v = _katnet_version(base)
+            if v > best_v:
+                best, best_v = base, v
+    return best
+
+
+if "katnet" not in sys.modules:
+    sys.path.insert(0, _newest_katnet())
+    import katnet  # noqa: E402,F401
+    sys.path.pop(0)
+if PLUGIN_DIR in sys.path:          # katnet_chat va dentro del plugin
+    sys.path.remove(PLUGIN_DIR)
+sys.path.insert(0, PLUGIN_DIR)
 
 from katnet.ui.plugin_support import KatnetPlugin  # noqa: E402
 from katnet.ui.runtime import PageSpec, RailSpec, SectionSpec  # noqa: E402,F401
 
 logger = logging.getLogger(__name__)
+if _katnet_version(os.path.dirname(os.path.dirname(os.path.abspath(sys.modules["katnet"].__file__)))) \
+        < _katnet_version(PLUGIN_DIR):
+    logger.warning("Katphi Net: hay un núcleo katnet más antiguo cargado (%s); actualiza todos "
+                   "los plugins de Katphi Net", sys.modules["katnet"].__file__)
 
 PLUGIN_ID = "katphi_chat"
-PLUGIN_VERSION = "1.1.0"
+PLUGIN_VERSION = "1.1.2"
 
 
 class KatphiChatPlugin(KatnetPlugin):

@@ -95,9 +95,30 @@ Capa de transporte (`katnet/host.py`, `secure.py`, `relay.py`, `discovery.py`, `
 - Todas las conexiones salientes van por el SOCKS5 de Tor, con circuitos aislados por destino. Entre dos usuarios hay 6 saltos de Tor y nadie ve las dos IPs a la vez.
 - **Nunca se anuncia ni se guarda una IP**: ni en el directorio, ni en la DHT, ni en identify, ni en el peerstore. El nodo se niega a conectar a direcciones `tcp:`.
 - Se desactiva todo lo que revela IPs: relay propio, AutoNAT, hole punching, UPnP, multicast en LAN y semillas DNS.
-- El **ID de nodo y la dirección onion son nuevos en cada sesión**: no se puede seguir a la misma máquina entre sesiones ni entre salas. La identidad de chat (`user.key`) sí se conserva.
+- El **ID de nodo y la dirección onion son nuevos en cada sesión**. La identidad de Katphi Chat y Files (`user.key`) sí se conserva, pero **nunca viaja en las salas de TV** (ver «Privacidad en las salas»).
 - Los tiempos de espera se multiplican por 4. Con calidad automática se elige la calidad baja si existe, porque un circuito Tor da pocos Mbps.
 - El modo `network = "clear"` (TCP directo, con relay, hole punching y UPnP) queda para pruebas y redes locales. Las dos redes no se mezclan.
+
+### Privacidad en las salas
+
+**El vídeo no puede sacar al espectador de Tor.** La firma solo prueba que los datos son del dueño de la sala, y cualquiera puede crear una. Una lista de reproducción firmada como si fuera vídeo haría que mpv o FFmpeg se conectaran a la URL indicada, fuera de Tor, y revelaría la IP del espectador. Por eso hay dos barreras independientes:
+
+1. **Validador** (`katnet_tv/core/media/validate.py`): solo se acepta exactamente lo que escribe `fmp4.py` (`ftyp`+`moov` y `moof`+`mdat`, lista cerrada de cajas y códecs, `dref` autocontenida). Se aplica al recibir de la red y otra vez antes de entregar al reproductor, así que cubre cualquier reproductor y sistema. Si falla, se corta la reproducción y la sala queda bloqueada y sin reenviarse durante la sesión.
+2. **libmpv restringido** (`katnet_tv/ui/player.py`): demuxer fijado a MP4 y sin yt-dlp. Si no se pueden aplicar las restricciones, no se usa libmpv.
+
+**Claves por sala** (`katnet_tv/core/roomchat.py`):
+
+- Quien solo mira firma su presencia con una clave nueva en cada entrada.
+- Al escribir se usa una clave derivada de `user.key` y de la sala: estable en esa sala (los baneos funcionan) y no relacionable con otras. Por eso bloquear a un usuario, también en listas comunitarias, solo vale para esa sala.
+- El dueño escribe con la clave de la sala. Su clave de usuario no se publica.
+- Sin apodo elegido, `anon-xxxx` sale de la clave de la sala. Un apodo propio sí es reconocible entre salas.
+- La secuencia de pubsub es aleatoria, para no delatar que dos claves salen del mismo nodo.
+
+**Lo que no cubre:**
+
+- Un nodo conectado directamente a ti ve tu ID de nodo de la sesión y a qué salas te suscribes (`ps.sub`), y puede relacionarlas durante esa sesión.
+- El validador no mira dentro de los códecs: un fallo de memoria en un decodificador sigue siendo posible. Falta ejecutar el reproductor en un proceso sin red.
+- Tor no protege frente a quien observe los dos extremos del tráfico, ni frente a lo que el emisor muestra en su vídeo.
 
 Ingesta de Katphi TV (`katnet_tv/core/media/`):
 
@@ -273,6 +294,8 @@ KATPHI_BROWSER_DIR=../katphi-browser python3 -m pytest
 | `test_katphi_tv_media.py` | AMF0, SPS, Enhanced RTMP, fMP4, trozos firmados. Ingesta real con ffmpeg: H.264/AAC, HEVC y entrada a mitad de emisión. |
 | `test_katphi_tv_network.py` | OBS (ffmpeg) → emisor con subida limitada → 7 espectadores + 1 detrás de NAT. Se forma el árbol de 2 saltos, funciona el chat y el vídeo decodifica sin errores desde el espectador NAT. Un nodo que altera el vídeo queda bloqueado. |
 | `test_katphi_tv_tor.py` | Con Tor simulado: directo completo de 5 nodos solo por direcciones `.onion`, sin ningún intento de conexión a IPs y sin ninguna IP en directorio, DHT, peerstore ni conexiones. Con una **red Tor privada real** (3 autoridades y 3 relays locales, `tests/tornet.py`): directo de OBS a 2 espectadores por servicios onion de verdad, y el vídeo decodifica. Se salta si no hay `tor` (o con `KATPHI_SKIP_TORNET=1`). |
+| `test_katphi_tv_privacy.py` | Validador con formatos reales y maliciosos. Emisor malicioso con nodos reales, Tor simulado y **red Tor privada real**: la sala se bloquea y nadie conecta con el atacante, con libmpv de verdad. Ninguna clave permanente en las salas, claves por sala, listas de bloqueo solo por Tor y datos en disco. |
+| `test_katphi_tv_mpv.py` | libmpv en ventana real (necesita pantalla; lanzarlo aparte): directo sin cortes y, con un control que reproduce la fuga, que las restricciones la impiden y no se lanza yt-dlp. |
 | `test_katphi_net_vault.py` | Bóveda: nada en claro en disco, bloques manipulados, cuota, carpetas, entrada desordenada, cambio de contraseña, mensajes cifrados. |
 | `test_katnet_split.py` | Los productos por separado: Files sin Chat (ofertas a la carpeta, nombres repetidos, bloqueo de remitente), Files con bóveda, mensaje de chat a quien no tiene Chat (se queda en el buzón), Chat sin Files, y módulos que se añaden y quitan con el nodo en marcha. |
 | `test_packaging.py` | Cada ZIP lleva solo su producto. Los tres ZIP se instalan en una carpeta aislada, se cargan como en el navegador, comparten un nodo y sobreviven a desinstalar cualquiera (con la purga de módulos del gestor) y a reinstalarlo. |
@@ -288,7 +311,8 @@ KATPHI_BROWSER_DIR=../katphi-browser python3 -m pytest
   - Entrar en una sala tarda más que por TCP directo, porque cada vecino nuevo requiere un circuito.
   - Para directos en Tor conviene la calidad baja (unos 1 Mbps).
 - **Carga sobre la red Tor**: el vídeo usa la red de voluntarios de Tor. Con muchos usuarios conviene limitar el bitrate.
-- **Listas de bloqueo por URL**: se descargan directamente, no por Tor. Las ve el servidor de la lista, no los usuarios.
+- **Listas de bloqueo por URL**: en Tor se descargan solo por Tor, y tienen que ser `https` o `.onion`, sin redirecciones. Su servidor no ve la IP del usuario.
+- **Nodos recordados**: en Tor solo se guardan los de dirección fija. Tras reiniciar, para volver a entrar hace falta un nodo de arranque o un enlace.
 - **Ancho de banda de la malla**: lo aportan los espectadores. Con muchos espectadores de poca subida, la sala depende de los super-peers y de los nodos repetidores.
 - **Mensajería**:
   - Los sobres tienen secreto hacia adelante solo del lado del remitente, sin doble ratchet al estilo Signal. Si se compromete la clave de un usuario, se pueden leer los mensajes que recibió.

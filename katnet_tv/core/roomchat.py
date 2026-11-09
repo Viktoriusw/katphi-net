@@ -1,8 +1,17 @@
 """
 Chat de sala y moderación.
 
-Un tema pubsub por sala (``ktv/chat/<id>``). Cada mensaje va firmado con la
-clave del usuario. La moderación es local pero firmada:
+Un tema pubsub por sala (``ktv/chat/<id>``). Para que nadie pueda relacionar a
+un usuario entre salas, aquí NUNCA se usa su clave permanente (``user.key``,
+la de Katphi Chat y Files):
+
+- Al escribir se firma con una clave derivada de ``user.key`` y de la sala: es
+  estable en esa sala (los baneos funcionan) y no se relaciona con otras.
+- Quien solo mira firma su presencia con una clave nueva en cada entrada.
+- El dueño de la sala escribe con la clave de la sala.
+- Sin apodo elegido, el «anon-xxxx» sale de la clave de esa sala.
+
+La moderación es local pero firmada:
 
 - El dueño de la sala (su clave) publica la lista de moderadores y baneos
   (``mods``) con un número de versión; los clientes aplican la más reciente.
@@ -22,6 +31,9 @@ import logging
 import time
 from dataclasses import dataclass, field
 from typing import Callable, Deque, Dict, List, Optional, Set
+
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from katnet import pubsub as ps
 from katnet.host import Connection, Host
@@ -43,6 +55,14 @@ def topic_for(room: bytes) -> str:
     return "ktv/chat/" + b32(room)
 
 
+def room_user_key(user_key: KeyPair, room: bytes) -> KeyPair:
+    """Clave del usuario en una sala: sin la semilla, las de dos salas distintas
+    no se pueden relacionar entre sí ni con ``user.key``."""
+    seed = HKDF(algorithm=hashes.SHA256(), length=32, salt=None,
+                info=b"ktv-room-user\0" + room).derive(user_key.seed())
+    return KeyPair.from_seed(seed)
+
+
 @dataclass
 class ChatMessage:
     mid: str
@@ -61,6 +81,9 @@ class ChatMessage:
 class RoomChat:
     room: bytes
     topic: str
+    speak_key: KeyPair            # con la que se escribe en esta sala
+    ghost_key: KeyPair            # presencia de quien solo mira (nueva en cada entrada)
+    spoke: bool = False
     mods: Set[str] = field(default_factory=set)
     bans: Dict[str, int] = field(default_factory=dict)     # usuario -> hasta (ms, 0 = siempre)
     mods_version: int = -1
@@ -90,7 +113,8 @@ class Chat:
         self.host = host
         self.pubsub = pubsub
         self.user_key = user_key
-        self.nick = "anon-" + short_id(user_key.public)[:4]
+        self._default_nick = "anon-" + short_id(user_key.public)[:4]
+        self.nick = self._default_nick
         self.is_user_blocked = is_user_blocked
         self.rooms: Dict[str, RoomChat] = {}
         self.listeners: List[Callable[[str, str, dict], None]] = []   # (sala, evento, datos)
@@ -116,7 +140,8 @@ class Chat:
         if owner_key is not None:
             self.owned[key] = owner_key
         if rc is None:
-            rc = self.rooms[key] = RoomChat(room, topic_for(room))
+            rc = self.rooms[key] = RoomChat(room, topic_for(room),
+                                            room_user_key(self.user_key, room), KeyPair())
             self.pubsub.subscribe(rc.topic, self._on_message)
             self.host.spawn(self._sync(rc))
             self.host.spawn(self._send_presence(rc))
@@ -134,25 +159,51 @@ class Chat:
     def room(self, room: bytes) -> Optional[RoomChat]:
         return self.rooms.get(b32(room))
 
+    # ── Claves propias en cada sala ──────────────────────────────────────
+
+    def key_for(self, room: bytes) -> KeyPair:
+        """La clave con la que escribe este usuario en la sala."""
+        owner = self.owned.get(b32(room))
+        if owner is not None:
+            return owner
+        rc = self.room(room)
+        return rc.speak_key if rc else room_user_key(self.user_key, room)
+
+    def _presence_key(self, rc: RoomChat) -> KeyPair:
+        owner = self.owned.get(b32(rc.room))
+        if owner is not None:
+            return owner
+        return rc.speak_key if rc.spoke else rc.ghost_key
+
+    def is_mine(self, rc: RoomChat, author: str) -> bool:
+        return author in (b64(self.key_for(rc.room).public), b64(rc.ghost_key.public))
+
+    def nick_for(self, room: bytes) -> str:
+        """El apodo elegido, o uno que no delate la clave permanente."""
+        if self.nick != self._default_nick:
+            return self.nick
+        return "anon-" + short_id(self.key_for(room).public)[:4]
+
     # ── Envío ────────────────────────────────────────────────────────────
 
     def _publish(self, rc: RoomChat, payload: dict, key: Optional[KeyPair] = None) -> ps.Message:
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        return self.pubsub.publish(rc.topic, data, key or self.user_key)
+        return self.pubsub.publish(rc.topic, data, key or self.key_for(rc.room))
 
     def send(self, room: bytes, text: str) -> bool:
         rc = self.room(room)
         text = (text or "").strip()[:MAX_TEXT]
         if rc is None or not text:
             return False
-        me = b64(self.user_key.public)
+        me = b64(self.key_for(room).public)
         if rc.is_banned(me):
             self._emit(rc, "system", {"text": "Estás baneado en esta sala."})
             return False
         if not self._rate_ok(rc, me, consume=False):
             self._emit(rc, "system", {"text": "Vas demasiado rápido; espera unos segundos."})
             return False
-        self._publish(rc, {"k": "msg", "n": self.nick[:MAX_NICK], "x": text})
+        rc.spoke = True
+        self._publish(rc, {"k": "msg", "n": self.nick_for(room)[:MAX_NICK], "x": text})
         return True
 
     def set_moderation(self, room: bytes, mods: Set[str], bans: Dict[str, int],
@@ -164,7 +215,9 @@ class Chat:
         if owner is None or rc is None:
             raise PermissionError("no eres el dueño de la sala")
         version = max(rc.mods_version + 1, int(time.time()))
-        payload = {"k": "mods", "v": version, "own": b64(self.user_key.public), "mods": sorted(mods),
+        # Sin el campo "own" (clave de usuario del dueño): el dueño escribe con la
+        # clave de la sala. Se sigue leyendo por compatibilidad con emisores 1.1.1.
+        payload = {"k": "mods", "v": version, "mods": sorted(mods),
                    "bans": [{"u": u, "until": t} for u, t in bans.items()], "slow": int(slow)}
         self._publish(rc, payload, owner)
 
@@ -200,7 +253,7 @@ class Chat:
         rc = self.room(room)
         if rc is None:
             return False
-        return b32(room) in self.owned or self._is_mod(rc, b64(self.user_key.public))
+        return b32(room) in self.owned or self._is_mod(rc, b64(self.key_for(room).public))
 
     # ── Validación y recepción ───────────────────────────────────────────
 
@@ -384,7 +437,7 @@ class Chat:
     async def _send_presence(self, rc: RoomChat) -> None:
         await asyncio.sleep(2)
         if b32(rc.room) in self.rooms:
-            self._publish(rc, {"k": "pres"})
+            self._publish(rc, {"k": "pres"}, self._presence_key(rc))
 
     async def _presence_loop(self) -> None:
         tick = 0
@@ -392,7 +445,7 @@ class Chat:
             await asyncio.sleep(PRESENCE_INTERVAL)
             tick += 1
             for key, rc in list(self.rooms.items()):
-                self._publish(rc, {"k": "pres"})
+                self._publish(rc, {"k": "pres"}, self._presence_key(rc))
                 owner = self.owned.get(key)
                 # El dueño republica la moderación para quien llega tarde
                 if owner is not None and rc.mods_msg is not None and tick % 2 == 0:

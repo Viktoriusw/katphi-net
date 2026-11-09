@@ -24,6 +24,7 @@ import urllib.parse
 from typing import Optional
 
 from katnet.identity import parse_key
+from .media.validate import MediaRejected, validate_init, validate_piece
 from .stream.swarm import Cursor, Swarm
 
 logger = logging.getLogger(__name__)
@@ -203,6 +204,14 @@ class HttpServer:
             init = await swarm.wait_init(first.info.iv, 20)
             if init is None:
                 return await self._send(writer, 504, b"no init")
+            # Última barrera: al reproductor nunca llega nada que no sea el
+            # MP4 que escribe Katphi, venga de donde venga
+            try:
+                validate_init(init.data, init.codecs)
+                validate_piece(first.data)
+            except MediaRejected as e:
+                self.node.reject_room(room, str(e))
+                return await self._send(writer, 403, b"rejected")
             writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\n"
                          b"Cache-Control: no-store\r\nConnection: close\r\n\r\n")
             writer.write(init.data)
@@ -233,6 +242,11 @@ class HttpServer:
         while not swarm.closed:
             if piece.info.iv != iv:
                 return          # códec/resolución nueva: el reproductor reconecta
+            try:
+                validate_piece(piece.data)
+            except MediaRejected as e:
+                self.node.reject_room(swarm.room, str(e))
+                return
             writer.write(piece.data)
             await asyncio.wait_for(writer.drain(), 30)
             pn += 1

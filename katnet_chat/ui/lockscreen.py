@@ -80,7 +80,7 @@ class LockScreen(QWidget):
 
         self.error = label("", wrap=True)
         from katnet.ui.style import theme_colors
-        self.error.setStyleSheet(f"color: {theme_colors()['error']};")
+        self.error.setStyleSheet(f"QWidget {{ color: {theme_colors()['error']}; }}")
         v.addWidget(self.error)
         self.button = QPushButton("")
         self.button.setProperty("role", "primary")

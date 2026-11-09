@@ -599,8 +599,16 @@ class Host:
         if pending is None:
             pending = asyncio.ensure_future(self._dial(peer_id))
             self._dialing[peer_id] = pending
-            pending.add_done_callback(lambda _f, p=peer_id: self._dialing.pop(p, None))
+            pending.add_done_callback(lambda f, p=peer_id: self._dial_done(p, f))
         return await asyncio.wait_for(asyncio.shield(pending), timeout)
+
+    def _dial_done(self, peer_id: bytes, fut: asyncio.Future) -> None:
+        self._dialing.pop(peer_id, None)
+        # Quien esperaba (wait_for + shield) pudo irse por tiempo o al apagar el
+        # nodo: se recoge la excepción para que asyncio no avise de una
+        # "Task exception was never retrieved".
+        if not fut.cancelled() and fut.exception() is not None:
+            logger.debug("Conexión con %s fallida: %s", short_id(peer_id), fut.exception())
 
     async def _dial(self, peer_id: bytes) -> Connection:
         addrs = self.peerstore.addrs(peer_id)
