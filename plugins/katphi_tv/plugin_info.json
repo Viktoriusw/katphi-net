@@ -1,14 +1,14 @@
 {
   "id": "katphi_tv",
   "name": "Katphi TV",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "author": "Katphi Team",
-  "description": "Televisión en directo P2P sobre Tor, sin servidor central: emite desde OBS y mira las salas de otros usuarios sin que nadie conozca tu IP.",
-  "premium": true,
-  "price": 5,
+  "description": "Televisión en directo P2P sobre Tor, sin servidor central: emite desde OBS y mira las salas de otros usuarios.",
+  "premium": false,
+  "price": 0,
   "currency": "EUR",
-  "billing_cycle": "monthly",
-  "trial_days": 7,
+  "billing_cycle": "free",
+  "trial_days": 0,
   "category": "network",
   "tags": [
     "streaming",
@@ -18,12 +18,13 @@
     "tor"
   ],
   "features": [
-    "Red Tor: cada nodo es un servicio onion y ningún usuario conoce la IP de otro",
+    "Red Tor: cada nodo es un servicio onion",
     "Directorio de salas descentralizado",
     "Emisión desde OBS con clave local, sin recodificar",
     "El vídeo se reparte entre los espectadores (malla P2P con super-peers)",
     "Calidad baja opcional con ffmpeg",
-    "Chat de sala con moderación y listas de bloqueo"
+    "Chat de sala con moderación y listas de bloqueo",
+    "Emisión gratis hasta 720p; más resolución con Katphi Net Plus (5 € al mes)"
   ],
   "requirements": {
     "min_browser_version": "3.6.0",

@@ -43,6 +43,7 @@ from katnet.blobs import CHUNK, chunk_count
 from katnet.host import Connection, Host, RequestError
 from katnet.identity import KeyPair, b64, unb64, write_secret
 from katnet.ratelimit import RateMeter
+from katnet.plus import PlusRequired, fmt_mb
 from katnet.users import Users, new_id, now_ms
 
 logger = logging.getLogger(__name__)
@@ -225,6 +226,7 @@ class FileService:
         self.shares: Dict[str, dict] = {}   # xfer -> {kind, fid|path, token, hashes(b64)}
         self.transfers: Dict[str, Transfer] = {}
         self.uploads: Dict[str, dict] = {}  # xfer -> {name, sent, rate}
+        self.max_share_size: Optional[int] = None    # None = sin límite (Katphi Net Plus)
         self.auto_download = AUTO_DOWNLOAD_DEFAULT
         self.listeners: List[Callable[[str, object], None]] = []
         self.active = False
@@ -317,11 +319,18 @@ class FileService:
 
     # ── Compartir ────────────────────────────────────────────────────────
 
+    def _check_size(self, size: int) -> None:
+        """Sin Katphi Net Plus solo se comparten archivos de hasta max_share_size."""
+        limit = self.max_share_size
+        if limit is not None and size > limit:
+            raise PlusRequired(f"Enviar archivos de más de {fmt_mb(limit)}")
+
     async def offer_from_vault(self, fid: str) -> dict:
         if not self.vault_ready:
             raise VaultUnavailable("abre la bóveda para compartir sus archivos")
         vault = self.vault
         f = vault.get(fid)
+        self._check_size(f.size)
 
         def hashes():
             out = []
@@ -337,6 +346,7 @@ class FileService:
         p = Path(path).expanduser()
         if not p.is_file():
             raise FileNotFoundError(path)
+        self._check_size(p.stat().st_size)
         sha, hs = await asyncio.get_running_loop().run_in_executor(None, _hash_path, p)
         mime = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
         st = p.stat()

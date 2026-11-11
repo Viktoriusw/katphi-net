@@ -1,8 +1,9 @@
 """
-Base común de los tres plugins premium de Katphi Net para el navegador.
+Base común de los tres plugins de Katphi Net para el navegador.
 
-Cada plugin (Katphi TV, Katphi Chat, Katphi Files) es independiente: se
-compra, instala y desinstala por separado. Al inicializarse se registra en
+Cada plugin (Katphi TV, Katphi Chat, Katphi Files) es gratuito e
+independiente: se instala y desinstala por separado. Las funciones extra
+dependen de la licencia Katphi Net Plus (plus_watch.py). Al inicializarse se registra en
 el runtime compartido (runtime.py) con su módulo, sus páginas y sus
 ajustes, y añade su propio botón a la barra lateral del navegador, que
 abre la ventana de Katphi Net en su página.
@@ -26,7 +27,7 @@ logger = logging.getLogger(__name__)
 class KatnetPlugin(PluginBase):
     PLUGIN_ID = ""
     NAME = ""
-    VERSION = "1.1.2"
+    VERSION = "1.2.0"
     DESCRIPTION = ""
     TOOLTIP = ""
     ICON_PATH = ""
@@ -80,6 +81,8 @@ class KatnetPlugin(PluginBase):
                 self.runtime.open_url = self.open_url_in_tab
             self.runtime.register(self.PLUGIN_ID, self.FEATURE, self.feature_factory(),
                                   self.pages(), self.sections(), self.rail())
+            from .plus_watch import ensure_watch
+            ensure_watch(self.runtime)
             self.sidebar_action = self._make_action()
             app = QApplication.instance()
             if app is not None:

@@ -35,6 +35,34 @@ def tv_feature(**kw):
     return TVFeature(**kw)
 
 
+def groupdir_feature():
+    """Directorio de grupos públicos de Katphi Chat, sin bóveda ni mensajería:
+    una puerta lo guarda y lo reparte para que el buscador no empiece vacío."""
+    try:
+        from katnet_chat.core.groupdir import GroupDirectory
+    except ImportError:
+        return None
+    from .feature import Feature
+
+    class GroupDirFeature(Feature):
+        name = "groupdir"
+
+        def attach(self, node) -> None:
+            super().attach(node)
+            self.directory = GroupDirectory(node.host, node.pubsub)
+
+        async def start(self) -> None:
+            self.directory.start()
+
+        async def stop(self) -> None:
+            self.directory.stop()
+
+        def status(self) -> dict:
+            return {"public_groups": len({g for g, _ in self.directory.entries})}
+
+    return GroupDirFeature()
+
+
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description="Nodo de Katphi Net sin interfaz")
     p.add_argument("--data", type=Path, default=Path("./katnet_data"),
@@ -81,14 +109,16 @@ async def run(args) -> None:
     s.super_peer = args.super_peer
     s.rtmp_host, s.rtmp_port = args.rtmp_host, args.rtmp_port
     if args.no_default_bootstrap:
-        s.bootstrap, s.dns_seeds = [], []
+        s.dns_seeds = []
+    s.use_default_bootstrap = not args.no_default_bootstrap
     if args.bootstrap:
-        s.bootstrap = list(args.bootstrap) + ([] if args.no_default_bootstrap else s.bootstrap)
+        s.bootstrap = list(args.bootstrap)
     s.save()
     tv = tv_feature(enable_rtmp=bool(args.broadcast), enable_http=False)
     if tv is None and (args.seed or args.broadcast):
         sys.exit("--seed y --broadcast necesitan el módulo de Katphi TV (katnet_tv)")
-    node = NetNode(args.data, s, features=[tv] if tv else [])
+    gdir = groupdir_feature()
+    node = NetNode(args.data, s, features=[f for f in (tv, gdir) if f is not None])
     await node.start()
     print(f"Nodo {b32(node.host.peer_id)}")
     if node.tor_mode:
@@ -126,9 +156,11 @@ async def run(args) -> None:
                 await asyncio.wait_for(stop.wait(), 60)
             except asyncio.TimeoutError:
                 st = node.status()
-                logging.info("conexiones=%s dht=%s alcanzable=%s relay=%s salas=%s ↓%skbps ↑%skbps",
+                logging.info("conexiones=%s dht=%s alcanzable=%s relay=%s salas=%s grupos=%s perfiles=%s "
+                             "↓%skbps ↑%skbps",
                              st["connections"], st["dht_peers"], st["reachable"],
                              st["relay_circuits"], st.get("rooms_online", "-"),
+                             st.get("public_groups", "-"), len(node.profiles.profiles),
                              st["rx_kbps"], st["tx_kbps"])
     finally:
         await node.stop()

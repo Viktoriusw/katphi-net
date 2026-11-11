@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from katnet.feature import Feature
+from katnet.plus import FREE_MAX_FILE_BYTES
 
 from .files import FileService, VaultUnavailable
 
@@ -41,6 +42,7 @@ class FilesFeature(Feature):
         super().attach(node)
         self.files = FileService(node.host, node.users, node.data_dir, self.downloads_dir)
         self.files.auto_download = max(0, int(node.settings.auto_download_mb)) * 1024 * 1024
+        self.on_plus(node.plus)
         self.files.listeners.append(lambda ev, data: node.emit("net", {"event": ev, "data": data}))
         self._chat = None
 
@@ -54,6 +56,13 @@ class FilesFeature(Feature):
 
     async def stop(self) -> None:
         self.files.stop()
+
+    def on_plus(self, active: bool) -> None:
+        # Sin Katphi Net Plus: archivos de hasta FREE_MAX_FILE_BYTES
+        self.files.max_share_size = None if active else FREE_MAX_FILE_BYTES
+
+    def status(self) -> dict:
+        return {"files_max_bytes": self.files.max_share_size}
 
     def on_settings(self, values: dict) -> None:
         self.files.auto_download = max(0, int(self.node.settings.auto_download_mb)) * 1024 * 1024

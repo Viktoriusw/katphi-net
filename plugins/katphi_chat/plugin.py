@@ -2,7 +2,7 @@
 """
 Katphi Chat — mensajería cifrada P2P y bóveda cifrada en tu disco.
 
-Plugin premium de Katphi Net. Comparte con los demás plugins de Katphi Net
+Plugin gratuito de Katphi Net (funciones extra con Katphi Net Plus). Comparte con los demás plugins de Katphi Net
 (Katphi TV, Katphi Chat, Katphi Files) un único nodo sobre Tor y una
 ventana; cada uno funciona también por sí solo. Ver README.md.
 """
@@ -63,7 +63,7 @@ if _katnet_version(os.path.dirname(os.path.dirname(os.path.abspath(sys.modules["
                    "los plugins de Katphi Net", sys.modules["katnet"].__file__)
 
 PLUGIN_ID = "katphi_chat"
-PLUGIN_VERSION = "1.1.2"
+PLUGIN_VERSION = "1.2.0"
 
 
 class KatphiChatPlugin(KatnetPlugin):
@@ -131,7 +131,7 @@ def get_plugin_info() -> dict:
         "id": PLUGIN_ID,
         "name": "Katphi Chat",
         "version": PLUGIN_VERSION,
-        "premium": True,
+        "premium": False,
         "available": _plugin_instance is not None,
     }
 

@@ -48,6 +48,7 @@ class NodeBridge(QObject):
         self.last_status: dict = {}
         self.last_rooms: list = []
         self.features: List[str] = []
+        self.plus = False               # Katphi Net Plus según el navegador
         self._factories: Dict[str, Callable] = {}
         self._lock = threading.Lock()
         self._in_node: set = set()
@@ -124,10 +125,18 @@ class NodeBridge(QObject):
         for _name, factory in late:
             self.call("add_feature", factory)
         self._set_features(self.node.feature_list())
+        if self.plus:
+            self.call("set_plus", True)
         self.node_started.emit()
         if self.has("tv"):
             self.call("list_rooms", on_done=self._set_rooms)
         self.call("status", on_done=self._set_status)
+
+    def set_plus(self, active: bool) -> None:
+        """Katphi Net Plus activo o no (se aplica al nodo en cuanto arranca)."""
+        self.plus = bool(active)
+        if self.ready:
+            self.call("set_plus", self.plus)
 
     def _set_features(self, features) -> None:
         self.features = list(features or [])
@@ -162,7 +171,7 @@ class NodeBridge(QObject):
             else:
                 logger.warning("Katphi Net: %s", err)
             return
-        if method not in ("status", "peers", "transfers"):
+        if method not in ("status", "peers", "transfers", "set_plus"):
             self.node.touch()       # actividad del usuario (bloqueo automático de la bóveda)
         fut = self.thread.call(fn, *args, **kwargs)
 

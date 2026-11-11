@@ -199,6 +199,7 @@ def test_intercambio_de_archivos(tmp_path):
             huge = tmp_path / "enorme.bin"
             with open(huge, "wb") as fh:
                 fh.truncate(400 * 1024 * 1024)
+            a.set_plus(True)        # más de 100 MB: solo con Katphi Net Plus
             await a.send_file(conv_ab, path=str(huge))
             assert await until(lambda: last(b, conv_ba)["file"]["name"] == "enorme.bin", 30)
             t = b.download_file(conv_ba, last(b, conv_ba)["id"])

@@ -61,6 +61,7 @@ class Registration:
 
 class Runtime(QObject):
     changed = Signal()
+    plus_changed = Signal(bool)
 
     def __init__(self, data_dir=None):
         super().__init__()
@@ -68,6 +69,8 @@ class Runtime(QObject):
         self.registrations: Dict[str, Registration] = {}
         self.window = None
         self.open_url: Optional[Callable[[str], None]] = None
+        self.plus = False
+        self.plus_watch = None          # vigilancia de la licencia (plugin_support)
 
     # ── Registro de plugins ──────────────────────────────────────────────
 
@@ -97,6 +100,9 @@ class Runtime(QObject):
 
     def shutdown(self) -> None:
         self.registrations.clear()
+        if self.plus_watch is not None:
+            self.plus_watch.timer.stop()
+            self.plus_watch = None
         if self.window is not None:
             self.window.close()
             self.window.deleteLater()
@@ -104,6 +110,16 @@ class Runtime(QObject):
         self.bridge.stop()
         if getattr(sys, _ATTR, None) is self:
             delattr(sys, _ATTR)
+
+    # ── Katphi Net Plus ──────────────────────────────────────────────────
+
+    def set_plus(self, active: bool) -> None:
+        active = bool(active)
+        changed = active != self.plus
+        self.plus = active
+        self.bridge.set_plus(active)
+        if changed:
+            self.plus_changed.emit(active)
 
     # ── Registro combinado (en orden) ────────────────────────────────────
 

@@ -52,6 +52,9 @@ class Feature:
     def on_nick(self, nick: str) -> None:
         pass
 
+    def on_plus(self, active: bool) -> None:
+        """Ha cambiado Katphi Net Plus (``self.node.plus``): aplicar o quitar límites."""
+
     def tick(self, n: int) -> None:
         """Mantenimiento periódico (cada 30 s)."""
 

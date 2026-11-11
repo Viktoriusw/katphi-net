@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Union
 
 from . import wire
-from .config import Settings, default_data_dir
+from .config import DEFAULT_BOOTSTRAP, Settings, default_data_dir
 from .discovery import Discovery
 from .feature import Feature
 from .host import Host, is_public_ip
@@ -37,6 +37,7 @@ from .identity import KeyPair, b32, short_id
 from .kademlia import DHT
 from .mailbox import MailboxService
 from .peerstore import Peerstore
+from .profiles import ANNOUNCE_INTERVAL as PROFILE_INTERVAL, ProfileDirectory, tag_of
 from .pubsub import PubSub
 from .relay import HolePuncher, RelayClient, RelayService
 from .tor import TorService, install_help
@@ -45,10 +46,10 @@ from .users import Users
 
 logger = logging.getLogger(__name__)
 
-VERSION = "1.1.2"
+VERSION = "1.2.0"
 FEATURE_TICK = 30
 
-BASE_LIVE_SETTINGS = {"upload_kbps", "relay_enabled", "nickname"}
+BASE_LIVE_SETTINGS = {"upload_kbps", "relay_enabled", "nickname", "discoverable", "bio"}
 
 FeatureSpec = Union[Feature, Callable[[], Feature]]
 
@@ -75,6 +76,7 @@ class NetNode:
         self.user_key = KeyPair.load_or_create(self.data_dir / "user.key")
         self.listeners: List[Callable[[str, object], None]] = []
         self.features: Dict[str, Feature] = {}
+        self.plus = False               # Katphi Net Plus (lo indica el navegador)
         self.upnp = PortMapping()
         self.tor: Optional[TorService] = None
         self.started = False
@@ -84,6 +86,17 @@ class NetNode:
         self._build()
         for spec in features or []:
             self._attach(spec)
+
+    def bootstrap_entries(self) -> List[str]:
+        """Nodos de arranque: los del usuario y, en la red Tor, los oficiales.
+
+        Los oficiales no se guardan en los ajustes del usuario: así quien ya
+        tenía una lista guardada (vacía en las versiones anteriores) también
+        los recibe al actualizar."""
+        entries = list(self.settings.bootstrap)
+        if self.settings.use_default_bootstrap and self.tor_mode:
+            entries += [e for e in DEFAULT_BOOTSTRAP if e not in entries]
+        return entries
 
     def _build(self) -> None:
         s = self.settings
@@ -113,12 +126,15 @@ class NetNode:
         self.relay_service = RelayService(self.host, enabled=s.relay_enabled and not tor)
         self.relay_client = RelayClient(self.host, self.relay_service)
         self.puncher = HolePuncher(self.host, enabled=s.hole_punching and not tor)
-        self.discovery = Discovery(self.host, self.dht, bootstrap=s.bootstrap,
+        self.discovery = Discovery(self.host, self.dht, bootstrap=self.bootstrap_entries(),
                                    dns_seeds=[] if tor else s.dns_seeds,
                                    lan=s.lan_discovery and not tor)
         self.mailbox = MailboxService(self.host, self.dht)
         self.users = Users(self.host, self.dht, self.mailbox, self.user_key)
         self.users.nick = self.nick
+        self.profiles = ProfileDirectory(self.host, self.pubsub)
+        self._profile_seq = int(time.time())
+        self._profile_published = False
 
     def _caps(self) -> dict:
         caps = {"relay": bool(self.relay_service.active and self.host.reachable),
@@ -206,6 +222,7 @@ class NetNode:
         await self.host.start()
         self.dht.start()
         self.pubsub.start()
+        self.profiles.start()
         self.relay_client.start()
         self.started = True
         for f in list(self.features.values()):
@@ -218,6 +235,7 @@ class NetNode:
         self._tasks.append(self.host.spawn(self._network_maintenance()))
         self._tasks.append(self.host.spawn(self._feature_loop()))
         self._tasks.append(self.host.spawn(self._status_loop()))
+        self._tasks.append(self.host.spawn(self._profile_loop()))
         logger.info("Katphi Net %s: nodo %s (%s)", VERSION, short_id(self.host.peer_id),
                     ", ".join(self.features) or "sin módulos")
 
@@ -229,6 +247,7 @@ class NetNode:
                 logger.exception("Error parando el módulo %s", f.name)
         for t in self._tasks:
             t.cancel()
+        self.profiles.stop()
         self.users.stop()
         await self.discovery.stop()
         self.peerstore.save()
@@ -299,6 +318,47 @@ class NetNode:
                 except Exception:
                     logger.exception("Error en el mantenimiento de %s", f.name)
 
+    async def _profile_loop(self) -> None:
+        await asyncio.sleep(5)
+        while True:
+            try:
+                await self.publish_profile()
+            except Exception:
+                logger.exception("Error publicando el perfil")
+            await asyncio.sleep(PROFILE_INTERVAL)
+
+    async def publish_profile(self) -> bool:
+        """Publica el perfil si es visible; si se acaba de ocultar, publica la retirada."""
+        s = self.settings
+        if s.discoverable:
+            fields = {"nick": self.nick, "bio": (s.bio or "").strip()[:160]}
+        elif self._profile_published:
+            fields = {"gone": True}
+        else:
+            return False
+        self._profile_seq += 1
+        await self.profiles.publish(self.user_key, fields, self._profile_seq)
+        self._profile_published = bool(s.discoverable)
+        return True
+
+    def search(self, query: str = "", kinds=("groups", "users", "rooms")) -> dict:
+        """Buscador de Katphi Net: grupos públicos, usuarios visibles y salas de TV.
+
+        Busca en lo que este nodo ha recibido de la red (no hay índice central)."""
+        q = (query or "").strip()
+        out = {"groups": None, "users": None, "rooms": None}
+        if "users" in kinds:
+            out["users"] = self.profiles.search(q, exclude=self.users.me)
+        if "groups" in kinds and self.has_feature("chat"):
+            out["groups"] = self.feature("chat").public_groups(q)
+        if "rooms" in kinds and self.has_feature("tv"):
+            ql = q.lower()
+            out["rooms"] = [r for r in self.feature("tv").list_rooms()
+                            if not ql or ql in r.get("title", "").lower()
+                            or ql in r.get("streamer", "").lower()
+                            or any(ql in t.lower() for t in r.get("tags", []))]
+        return out
+
     async def _status_loop(self) -> None:
         while True:
             await asyncio.sleep(2)
@@ -320,10 +380,12 @@ class NetNode:
             "tor": dict(self.tor.info(), help=install_help()) if self.tor else None,
             "onion": h.onion_addr,
             "node_address": self.node_address(),
-            "bootstrap_count": len(self.settings.bootstrap),
+            "bootstrap_count": len(self.bootstrap_entries()),
             "node_id": b32(h.peer_id),
             "user_id": b32(self.user_key.public),
             "nickname": self.nick,
+            "user_tag": tag_of(b32(self.user_key.public)),
+            "discoverable": bool(self.settings.discoverable),
             "connections": len(h.connections),
             "relayed_connections": sum(1 for c in h.connections.values() if c.relayed),
             "dht_peers": len(self.dht.table),
@@ -336,6 +398,7 @@ class NetNode:
             "rx_kbps": round(h.rx.rate * 8 / 1000),
             "tx_kbps": round(h.tx.rate * 8 / 1000),
             "upload_limit_kbps": self.settings.upload_kbps,
+            "plus": self.plus,
         }
         for f in list(self.features.values()):
             try:
@@ -410,12 +473,28 @@ class NetNode:
                 d.update(extra())
         return d
 
+    def set_plus(self, active: bool) -> bool:
+        """El navegador indica si la cuenta tiene Katphi Net Plus."""
+        active = bool(active)
+        if active != self.plus:
+            self.plus = active
+            logger.info("Katphi Net Plus %s", "activo" if active else "inactivo")
+            for f in list(self.features.values()):
+                try:
+                    f.on_plus(active)
+                except Exception:
+                    logger.exception("Error aplicando Plus en %s", f.name)
+            self.emit("status", self.status())
+        return self.plus
+
     def set_nickname(self, nick: str) -> None:
         self.settings.update({"nickname": (nick or "").strip()[:32]})
         self.users.nick = self.nick
         for f in self.features.values():
             f.on_nick(self.nick)
         self.users.republish()
+        if self.started and self.settings.discoverable:
+            self.host.spawn(self.publish_profile())
 
     # ── Ajustes ──────────────────────────────────────────────────────────
 
@@ -434,12 +513,16 @@ class NetNode:
         restart = [k for k, v in values.items()
                    if getattr(self.settings, k, None) != v and k not in live]
         nick_changed = "nickname" in values and values["nickname"] != self.settings.nickname
+        profile_changed = any(k in values and values[k] != getattr(self.settings, k)
+                              for k in ("discoverable", "bio"))
         self.settings.update(values)
         s = self.settings
         self.host.upload.set_rate(s.upload_kbps * 1000 / 8)
         self.relay_service.enabled = s.relay_enabled and not self.tor_mode
         if nick_changed:
             self.set_nickname(values["nickname"])
+        elif profile_changed and self.started:
+            self.host.spawn(self.publish_profile())
         for f in self.features.values():
             f.on_settings(values)
         self.host.push_identify()

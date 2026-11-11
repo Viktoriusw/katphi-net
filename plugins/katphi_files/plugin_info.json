@@ -1,14 +1,14 @@
 {
   "id": "katphi_files",
   "name": "Katphi Files",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "author": "Katphi Team",
-  "description": "Envío de archivos P2P sobre Tor, cifrado, verificado bloque a bloque y reanudable, sin servidores ni límites de tamaño.",
-  "premium": true,
-  "price": 2,
+  "description": "Envío de archivos P2P sobre Tor, cifrado, verificado bloque a bloque y reanudable, sin servidores. Gratis hasta 100 MB por archivo; sin límite de tamaño con Katphi Net Plus.",
+  "premium": false,
+  "price": 0,
   "currency": "EUR",
-  "billing_cycle": "monthly",
-  "trial_days": 7,
+  "billing_cycle": "free",
+  "trial_days": 0,
   "category": "network",
   "tags": [
     "files",
@@ -18,11 +18,12 @@
     "encryption"
   ],
   "features": [
-    "Red Tor: ningún usuario conoce la IP de otro",
+    "Red Tor",
     "Ofertas cifradas: el destinatario decide si descarga",
     "Descarga en paralelo, verificada con SHA-256 y reanudable tras reiniciar",
     "Lo recibido se guarda en tu carpeta de descargas",
-    "Con Katphi Chat: adjuntos en los mensajes y archivos guardados cifrados en la bóveda"
+    "Con Katphi Chat: adjuntos en los mensajes y archivos guardados cifrados en la bóveda",
+    "Gratis hasta 100 MB por archivo; sin límite con Katphi Net Plus (5 € al mes)"
   ],
   "requirements": {
     "min_browser_version": "3.6.0",

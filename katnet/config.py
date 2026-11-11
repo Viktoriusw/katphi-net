@@ -14,7 +14,14 @@ logger = logging.getLogger(__name__)
 # Puertas de entrada de la red: direcciones onion (``id@xxxx.onion:47100``) de
 # nodos ejecutando core/headless.py. Cualquiera puede montar una y añadirla en
 # Ajustes; la lista oficial se rellena al desplegar los nodos de Katphi.
-DEFAULT_BOOTSTRAP: List[str] = []
+# Nodos de arranque oficiales de Katphi (servicios onion, red Tor). Se usan
+# siempre además de los que añada cada usuario (use_default_bootstrap).
+DEFAULT_BOOTSTRAP: List[str] = [
+    "4wjytjimcmrn73qhluzpn65dwrlhgfyk2zdrphha2bg6zjxkkptq"
+    "@g6ms5i7he6yhezrvishmhyfhxr6w66b5mkd6evtwmbaauh3siwyatmid.onion:47100",
+    "xypxwjiwp45vmuxmpobojwy3qx3d3dok7fv7m2if4btmxgv4iubq"
+    "@xwf4h7c345m774i2jasnjt3dya62hnwqjyrhyrachiqcbz3q3sjfwlid.onion:47100",
+]
 DEFAULT_DNS_SEEDS: List[str] = []      # solo red "clear" (en Tor no se resuelve DNS)
 
 
@@ -55,7 +62,8 @@ class Settings:
     hole_punching: bool = True
     super_peer: str = "auto"          # auto | on | off
     max_connections: int = 160
-    bootstrap: List[str] = field(default_factory=lambda: list(DEFAULT_BOOTSTRAP))
+    bootstrap: List[str] = field(default_factory=list)     # nodos añadidos por el usuario
+    use_default_bootstrap: bool = True                       # más los oficiales (DEFAULT_BOOTSTRAP)
     dns_seeds: List[str] = field(default_factory=lambda: list(DEFAULT_DNS_SEEDS))
     # Emisión
     rtmp_host: str = "127.0.0.1"
@@ -69,6 +77,8 @@ class Settings:
     default_quality: str = "auto"     # auto | src | low (en Tor, auto prefiere la baja)
     # Chat y mensajería
     nickname: str = ""
+    discoverable: bool = False        # aparecer en el buscador de usuarios (por nick)
+    bio: str = ""                     # frase del perfil público (máx. 160)
     # Bóveda cifrada
     vault_dir: str = ""               # vacío = <carpeta de datos>/vault
     vault_autolock_min: int = 30      # 0 = no bloquear sola

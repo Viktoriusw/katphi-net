@@ -55,7 +55,7 @@ def test_plugin_emitir_y_ver(tmp_path, monkeypatch):
         window = plugin.runtime.window
         assert window is not None and window.isVisible()
         assert wait(lambda: plugin.bridge.ready, 20)
-        assert list(window.pages) == ["tv", "network", "settings"]
+        assert list(window.pages) == ["tv", "search", "network", "settings"]
         assert window.stack.currentWidget() is window.pages["tv"]
         assert wait(lambda: plugin.bridge.features == ["tv"], 5)
         settings = window.pages["settings"]

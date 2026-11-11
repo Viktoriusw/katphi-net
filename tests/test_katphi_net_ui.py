@@ -77,7 +77,7 @@ def test_ventana_chat_y_files(tmp_path, monkeypatch):
         chat.get_sidebar_action().trigger()
         win = chat.runtime.window
         win.resize(1100, 700)
-        assert list(win.pages) == ["chat", "vault", "files", "network", "settings"]
+        assert list(win.pages) == ["chat", "vault", "files", "search", "network", "settings"]
         assert list(win.pages["settings"].sections) == ["general", "vault", "files", "network"]
         pump(1)
 
@@ -181,7 +181,7 @@ def test_ventana_chat_y_files(tmp_path, monkeypatch):
         # Se desinstala Katphi Files con la ventana abierta: el adjuntar desaparece
         files.shutdown()
         plugins.remove(files)
-        assert list(win.pages) == ["chat", "vault", "network", "settings"]
+        assert list(win.pages) == ["chat", "vault", "search", "network", "settings"]
         assert pump(5, lambda: br.features == ["chat"])
         assert not page.chat.attach_btn.isVisible()
     finally:
@@ -211,7 +211,7 @@ def test_files_solo_y_tv_en_caliente(tmp_path, monkeypatch):
         assert pump(20, lambda: br.ready)
         files.get_sidebar_action().trigger()
         win = files.runtime.window
-        assert list(win.pages) == ["files", "network", "settings"]
+        assert list(win.pages) == ["files", "search", "network", "settings"]
         assert list(win.pages["settings"].sections) == ["general", "files", "network"]
         fp = win.pages["files"]
         assert win.stack.currentWidget() is fp
@@ -239,7 +239,7 @@ def test_files_solo_y_tv_en_caliente(tmp_path, monkeypatch):
         _m2, tv = qp.load_plugin("katphi_tv", browser)
         plugins.append(tv)
         assert tv.runtime is files.runtime
-        assert list(win.pages) == ["tv", "files", "network", "settings"]
+        assert list(win.pages) == ["tv", "files", "search", "network", "settings"]
         assert pump(10, lambda: br.features == ["files", "tv"])
         assert br.node is node_before
         res = {}
@@ -248,7 +248,7 @@ def test_files_solo_y_tv_en_caliente(tmp_path, monkeypatch):
         # Y se quita Katphi Files: la TV sigue funcionando
         files.shutdown()
         plugins.remove(files)
-        assert list(win.pages) == ["tv", "network", "settings"]
+        assert list(win.pages) == ["tv", "search", "network", "settings"]
         assert pump(10, lambda: br.features == ["tv"])
         assert br.node is node_before
     finally:

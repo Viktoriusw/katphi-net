@@ -2,7 +2,7 @@
 """
 Katphi Files — intercambio de archivos P2P cifrado sobre Tor.
 
-Plugin premium de Katphi Net. Comparte con los demás plugins de Katphi Net
+Plugin gratuito de Katphi Net (funciones extra con Katphi Net Plus). Comparte con los demás plugins de Katphi Net
 (Katphi TV, Katphi Chat, Katphi Files) un único nodo sobre Tor y una
 ventana; cada uno funciona también por sí solo. Ver README.md.
 """
@@ -63,7 +63,7 @@ if _katnet_version(os.path.dirname(os.path.dirname(os.path.abspath(sys.modules["
                    "los plugins de Katphi Net", sys.modules["katnet"].__file__)
 
 PLUGIN_ID = "katphi_files"
-PLUGIN_VERSION = "1.1.2"
+PLUGIN_VERSION = "1.2.0"
 
 
 class KatphiFilesPlugin(KatnetPlugin):
@@ -119,7 +119,7 @@ def get_plugin_info() -> dict:
         "id": PLUGIN_ID,
         "name": "Katphi Files",
         "version": PLUGIN_VERSION,
-        "premium": True,
+        "premium": False,
         "available": _plugin_instance is not None,
     }
 

@@ -30,7 +30,7 @@ needs_ffmpeg = pytest.mark.skipif(not FFMPEG, reason="ffmpeg no instalado")
 
 
 def tor_settings(boot=None, **tor):
-    return Settings(network="tor", bootstrap=[boot] if boot else [], upnp=False,
+    return Settings(network="tor", bootstrap=[boot] if boot else [], use_default_bootstrap=False, upnp=False,
                     lan_discovery=False, rtmp_port=0, low_quality=False, upload_kbps=0, **tor)
 
 

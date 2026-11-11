@@ -19,6 +19,7 @@ from typing import List, Optional
 
 from katnet.feature import Feature
 
+from .groupdir import GroupDirectory
 from .messenger import Messenger
 from .vault import Vault, VaultLocked
 
@@ -33,8 +34,11 @@ class ChatFeature(Feature):
         super().attach(node)
         self.settings = node.settings
         self.vault = Vault(self._vault_path())
+        self.directory = GroupDirectory(node.host, node.pubsub)
         self.messenger = Messenger(node.host, node.dht, node.pubsub, node.mailbox, self.vault,
-                                   node.users)
+                                   node.users, directory=self.directory)
+        self.messenger.plus = node.plus
+        self.directory.listeners.append(lambda: self.emit("net", {"event": "public_groups", "data": None}))
         self.messenger.listeners.append(lambda ev, data: self.emit("net", {"event": ev, "data": data}))
         self.vault.listeners.append(self._on_vault_event)
         self.vault_listeners = []            # otros módulos (Files) que siguen a la bóveda
@@ -44,14 +48,19 @@ class ChatFeature(Feature):
 
     async def start(self) -> None:
         self.node.users.start()
+        self.directory.start()
 
     async def stop(self) -> None:
+        self.directory.stop()
         self.messenger.stop()
         if self.vault.unlocked:
             self.vault.lock()
 
     def tick(self, n: int) -> None:
         self._autolock_check()
+
+    def on_plus(self, active: bool) -> None:
+        self.messenger.plus = active
 
     def _vault_path(self) -> Path:
         return Path(self.settings.vault_dir).expanduser() if self.settings.vault_dir \
@@ -223,8 +232,8 @@ class ChatFeature(Feature):
     # ── Grupos ───────────────────────────────────────────────────────────
 
     async def create_group(self, name: str, members: List[str], kind: str = "group",
-                           about: str = "") -> dict:
-        return await self._require_messenger().create_group(name, members, kind, about)
+                           about: str = "", public: Optional[bool] = None) -> dict:
+        return await self._require_messenger().create_group(name, members, kind, about, public)
 
     def group_info(self, gid: str) -> dict:
         return self._require_messenger().group_info(gid)
@@ -239,8 +248,15 @@ class ChatFeature(Feature):
         await self._require_messenger().group_set_role(gid, user_id, role)
 
     async def group_update(self, gid: str, name: Optional[str] = None, about: Optional[str] = None,
-                           invite: Optional[str] = None) -> None:
-        await self._require_messenger().group_update(gid, name, about, invite)
+                           invite: Optional[str] = None, public: Optional[bool] = None) -> None:
+        await self._require_messenger().group_update(gid, name, about, invite, public)
+
+    def public_groups(self, query: str = "") -> List[dict]:
+        """Grupos públicos anunciados en la red (no necesita la bóveda abierta)."""
+        return self.messenger.public_groups(query)
+
+    async def join_public(self, gid: str) -> str:
+        return await self._require_messenger().join_public(gid)
 
     async def group_leave(self, gid: str) -> None:
         await self._require_messenger().group_leave(gid)

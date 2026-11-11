@@ -10,7 +10,7 @@ independientes**, que se pueden instalar por separado o juntos:
 | **Katphi Files** (`katphi_files`) | Intercambio de archivos entre usuarios, cifrado, verificado y reanudable. | `katnet_files` |
 
 Los tres comparten la base `katnet` (red, Tor, identidad, interfaz común), que va copiada
-dentro de cada ZIP. **Toda la red funciona sobre Tor: ningún usuario conoce la IP de otro.**
+dentro de cada ZIP. **Toda la red funciona sobre Tor.**
 Cada nodo es un servicio onion y se conecta a los demás solo a través de Tor.
 
 > Repositorio privado. Los plugins **no** se publican en `katphi-browser` (público): se

@@ -1,14 +1,14 @@
 {
   "id": "katphi_chat",
   "name": "Katphi Chat",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "author": "Katphi Team",
   "description": "Mensajería P2P sobre Tor cifrada de extremo a extremo (chats, grupos, canales e invitaciones) y bóveda cifrada en tu disco con el tamaño que elijas.",
-  "premium": true,
-  "price": 2,
+  "premium": false,
+  "price": 0,
   "currency": "EUR",
-  "billing_cycle": "monthly",
-  "trial_days": 7,
+  "billing_cycle": "free",
+  "trial_days": 0,
   "category": "communication",
   "tags": [
     "chat",
@@ -18,12 +18,14 @@
     "encryption"
   ],
   "features": [
-    "Red Tor: ningún usuario conoce la IP de otro",
+    "Red Tor",
     "Chats directos, grupos y canales con roles y enlaces de invitación",
+    "Buscador de grupos públicos y perfiles (solo apareces si tú quieres)",
     "Cifrado de extremo a extremo y buzón en la red para quien no está conectado",
     "Acuses de entrega y lectura, respuestas, edición y borrado",
     "Bóveda cifrada en el disco con el tamaño que elijas: mensajes, contactos y archivos",
-    "Con Katphi Files: adjuntos guardados cifrados en la bóveda"
+    "Con Katphi Files: adjuntos guardados cifrados en la bóveda",
+    "Grupos y canales públicos gratis; privados con Katphi Net Plus (5 € al mes)"
   ],
   "requirements": {
     "min_browser_version": "3.6.0",

@@ -23,7 +23,13 @@ from .style import app_qss, theme_colors
 
 logger = logging.getLogger(__name__)
 
-BASE_PAGES = [PageSpec("network", "network", "Red", lambda bridge, win: NetworkPage(bridge), 900),
+def _search_page(bridge, win):
+    from .searchpage import SearchPage
+    return SearchPage(bridge, win)
+
+
+BASE_PAGES = [PageSpec("search", "search", "Buscador", _search_page, 50),
+              PageSpec("network", "network", "Red", lambda bridge, win: NetworkPage(bridge), 900),
               PageSpec("settings", "settings", "Ajustes", lambda bridge, win: SettingsPage(bridge), 1000)]
 BASE_SECTIONS = [SectionSpec("general", GeneralSection, 0), SectionSpec("network", NetworkSection, 900)]
 

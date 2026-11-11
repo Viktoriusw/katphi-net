@@ -265,7 +265,7 @@ def test_emisor_malicioso_no_saca_al_espectador_de_tor(tmp_path, poison):
 
 
 def tor_cfg(boot=None, **kw):
-    return Settings(network="tor", bootstrap=[boot] if boot else [], upnp=False,
+    return Settings(network="tor", bootstrap=[boot] if boot else [], use_default_bootstrap=False, upnp=False,
                     lan_discovery=False, rtmp_port=0, low_quality=False, upload_kbps=0, **kw)
 
 

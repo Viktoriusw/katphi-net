@@ -16,6 +16,13 @@ Grupos y canales
     pubsub entre los miembros conectados y al buzón del grupo para el resto.
     Canales: solo los administradores publican.
 
+Grupos públicos y privados
+    Un grupo público (``state["public"]``) se anuncia en el directorio
+    (groupdir.py) y cualquiera puede unirse: el administrador conectado acepta
+    solo las peticiones. Los expulsados quedan vetados (``settings["banned"]``).
+    Crear o pasar un grupo a privado necesita Katphi Net Plus; los privados ya
+    creados siguen funcionando aunque caduque.
+
 Historial, contactos y estado de grupos se guardan cifrados en la bóveda.
 """
 from __future__ import annotations
@@ -34,9 +41,11 @@ from katnet.host import Connection, Host
 from katnet.identity import KeyPair, b32, b64, short_id, unb32, unb64, verify
 from katnet.kademlia import DHT
 from katnet.mailbox import MailboxService, group_box
+from katnet.plus import PlusRequired
 from katnet.users import Users, new_id, now_ms
 from katnet.wire import canonical
 
+from .groupdir import ANNOUNCE_INTERVAL, GroupDirectory
 from .vault import Vault
 
 logger = logging.getLogger(__name__)
@@ -46,6 +55,8 @@ OUTBOX_RETRY = 30
 GROUP_MESH = 8
 MAX_TEXT = 4000
 ROLES = ("owner", "admin", "member")
+MAX_BANNED = 500
+PUBLIC_JOINS_PER_MIN = 20       # entradas automáticas por grupo y minuto (contra avalanchas)
 
 
 def sign_state(state: dict, key: KeyPair) -> dict:
@@ -92,7 +103,7 @@ class Messenger:
     DM_KINDS = ("text", "file", "edit", "del", "rcpt", "ginv", "gstate", "gjoin", "gleave", "gadd")
 
     def __init__(self, host: Host, dht: DHT, pubsub: ps.PubSub, mailbox: MailboxService,
-                 vault: Vault, users: Users):
+                 vault: Vault, users: Users, directory: Optional[GroupDirectory] = None):
         self.host = host
         self.dht = dht
         self.pubsub = pubsub
@@ -107,6 +118,10 @@ class Messenger:
         self.files = None                   # FileService de Katphi Files (adjuntos), si está
         self.active = False
         self.groups: Dict[str, dict] = {}   # gid -> {"state", "keys": {epoch: b64}, "links"}
+        self.directory = directory          # grupos públicos de la red
+        self.plus = False                   # Katphi Net Plus (lo fija ChatFeature)
+        self._ann_seq = int(time.time())
+        self._join_log: Dict[str, List[float]] = {}
         self._tag_to_group: Dict[str, Tuple[str, int]] = {}
         self._seen_env: Set[str] = set()
         self._tasks: List[asyncio.Task] = []
@@ -197,6 +212,8 @@ class Messenger:
                     await self._retry_outbox()
                 if tick % 4 == 0:
                     await self._connect_group_members()
+                if tick % max(1, ANNOUNCE_INTERVAL // 15) == 0:
+                    await self.announce_public_groups()
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -319,6 +336,7 @@ class Messenger:
             v["kind"] = st.get("kind", "group")
             v["members"] = len(st.get("members", {}))
             v["role"] = role_of(st, self.me)
+            v["public"] = bool(st.get("public"))
         return v
 
     def conversations(self) -> List[dict]:
@@ -732,22 +750,30 @@ class Messenger:
         return sign_state(st, self.key)
 
     async def create_group(self, name: str, member_ids: List[str], kind: str = "group",
-                           about: str = "") -> dict:
+                           about: str = "", public: Optional[bool] = None) -> dict:
+        """public=None: privado con Katphi Net Plus, público sin él."""
         name = name.strip()[:80]
         if not name:
             raise ValueError("el grupo necesita un nombre")
+        if public is None:
+            public = not self.plus
+        if not public and not self.plus:
+            raise PlusRequired("Crear grupos y canales privados")
         gid = b32(secrets.token_bytes(16))
         key = secrets.token_bytes(32)
         members = {self.me: {"role": "owner", "x": b64(self.x), "nick": self.nick}}
         base = {"name": name, "about": about[:300], "kind": "channel" if kind == "channel" else "group",
-                "owner": self.me, "settings": {"invite": "admins"}, "v": 0}
+                "owner": self.me, "settings": {"invite": "admins"}, "v": 0, "public": bool(public)}
         state = self._new_state(gid, base, members, 1, key)
         self.groups[gid] = {"state": state, "keys": {"1": b64(key)}, "links": {}}
         self._index_group(gid)
         self._save_group(gid)
         conv = self._conv("g:" + gid, create=True, gid=gid)
         self._subscribe_group(gid)
-        self._system(conv, f"Has creado {'el canal' if kind == 'channel' else 'el grupo'} «{name}».")
+        self._system(conv, f"Has creado {'el canal' if kind == 'channel' else 'el grupo'} «{name}»"
+                           + (" (público: aparece en el buscador y cualquiera puede unirse)." if public else "."))
+        if public:
+            self.host.spawn(self._announce(gid))
         if member_ids:
             await self.group_add(gid, member_ids)
         return self._conv_view(self._conv("g:" + gid))
@@ -845,17 +871,22 @@ class Messenger:
             raise PermissionError("no se puede expulsar al propietario")
         if role_of(st, pub) == "admin" and role_of(st, self.me) != "owner":
             raise PermissionError("solo el propietario puede expulsar a un administrador")
-        await self._rotate_without(gid, pub)
+        changes = {}
+        if st.get("public"):
+            # En un grupo público el expulsado no puede volver a entrar solo
+            banned = [b for b in st.get("settings", {}).get("banned", []) if b != pub][-(MAX_BANNED - 1):]
+            changes["settings"] = dict(st.get("settings", {}), banned=banned + [pub])
+        await self._rotate_without(gid, pub, **changes)
         self._system(self._conv("g:" + gid), f"Has expulsado a {self.display_name(pub)}.")
 
-    async def _rotate_without(self, gid: str, pub: str) -> None:
+    async def _rotate_without(self, gid: str, pub: str, **changes) -> None:
         g = self.groups[gid]
         st = g["state"]
         members = {k: dict(v) for k, v in st["members"].items() if k != pub}
         epoch = st["epoch"] + 1
         key = secrets.token_bytes(32)
         g["keys"][str(epoch)] = b64(key)
-        g["state"] = self._new_state(gid, st, members, epoch, key)
+        g["state"] = self._new_state(gid, st, members, epoch, key, **changes)
         self._index_group(gid)
         self._save_group(gid)
         self._subscribe_group(gid)
@@ -877,10 +908,15 @@ class Messenger:
         await self._broadcast_state(gid)
 
     async def group_update(self, gid: str, name: Optional[str] = None, about: Optional[str] = None,
-                           invite: Optional[str] = None) -> None:
+                           invite: Optional[str] = None, public: Optional[bool] = None) -> None:
         g = self._require_admin(gid)
         st = g["state"]
         changes = {}
+        was_public = bool(st.get("public"))
+        if public is not None and bool(public) != was_public:
+            if not public and not self.plus:
+                raise PlusRequired("Hacer privado un grupo")
+            changes["public"] = bool(public)
         if name is not None and name.strip():
             changes["name"] = name.strip()[:80]
         if about is not None:
@@ -892,12 +928,18 @@ class Messenger:
         self._save_group(gid)
         self._save_conv(self._conv("g:" + gid))
         await self._broadcast_state(gid)
+        if g["state"].get("public"):
+            self.host.spawn(self._announce(gid))
+        elif was_public:
+            self.host.spawn(self._announce(gid, gone=True))
 
     async def group_leave(self, gid: str) -> None:
         g = self.groups.get(gid)
         if g is None:
             return
         st = g["state"]
+        if st.get("public") and is_admin(st, self.me):
+            await self._announce(gid, gone=True)
         if role_of(st, self.me) == "owner":
             others = [p for p in st["members"] if p != self.me]
             if others:
@@ -1025,7 +1067,8 @@ class Messenger:
         return {"gid": gid, "name": st.get("name", ""), "about": st.get("about", ""),
                 "kind": st.get("kind", "group"), "members": members,
                 "my_role": role_of(st, self.me), "invite": st.get("settings", {}).get("invite", "admins"),
-                "epoch": st.get("epoch")}
+                "epoch": st.get("epoch"), "public": bool(st.get("public")),
+                "banned": len(st.get("settings", {}).get("banned", []))}
 
     # ── Grupos: mensajes ─────────────────────────────────────────────────
 
@@ -1091,6 +1134,70 @@ class Messenger:
                 except Exception:
                     continue
 
+    # ── Grupos públicos ──────────────────────────────────────────────────
+
+    def _public_join_allowed(self, gid: str) -> bool:
+        now = time.time()
+        log = [t for t in self._join_log.get(gid, []) if now - t < 60]
+        if len(log) >= PUBLIC_JOINS_PER_MIN:
+            self._join_log[gid] = log
+            return False
+        log.append(now)
+        self._join_log[gid] = log
+        return True
+
+    async def _announce(self, gid: str, gone: bool = False) -> None:
+        if self.directory is None:
+            return
+        g = self.groups.get(gid)
+        if g is None:
+            return
+        st = g["state"]
+        if not is_admin(st, self.me):
+            return
+        self._ann_seq += 1
+        if gone:
+            fields = {"gid": gid, "gone": True}
+        else:
+            fields = {"gid": gid, "name": st.get("name", "")[:80] or "Grupo",
+                      "about": st.get("about", "")[:300], "kind": st.get("kind", "group"),
+                      "members": len(st.get("members", {})), "nick": self.nick[:32]}
+        try:
+            await self.directory.publish(self.key, fields, self._ann_seq)
+        except Exception as e:
+            logger.debug("No se pudo anunciar el grupo: %s", e)
+
+    async def announce_public_groups(self) -> int:
+        n = 0
+        for gid, g in list(self.groups.items()):
+            if g["state"].get("public") and is_admin(g["state"], self.me):
+                await self._announce(gid)
+                n += 1
+        return n
+
+    def public_groups(self, query: str = "") -> List[dict]:
+        if self.directory is None:
+            return []
+        out = self.directory.list(query)
+        for item in out:
+            item["joined"] = item["gid"] in self.groups
+            item["pending"] = item["gid"] in (self.store.get("pending_joins", {}) if self.active else {})
+        return out
+
+    async def join_public(self, gid: str) -> str:
+        """Pide entrar en un grupo público del directorio."""
+        if gid in self.groups:
+            return "g:" + gid
+        ann = self.directory.get(gid) if self.directory else None
+        if ann is None:
+            raise ValueError("ese grupo ya no está en el directorio (ningún administrador conectado)")
+        pending = self.store.get("pending_joins", {})
+        pending[gid] = {"inviter": ann["by"], "ts": now_ms(), "public": True}
+        self.store.put("pending_joins", pending)
+        await self._send_dm_control(ann["by"], {"k": "gjoin", "gid": gid, "pub": True,
+                                                "nick": self.nick, "x": b64(self.x)})
+        return "g:" + gid
+
     # ── Enlaces de invitación ────────────────────────────────────────────
 
     def create_invite_link(self, gid: str) -> str:
@@ -1124,7 +1231,18 @@ class Messenger:
     async def _on_join_request(self, sender: str, body: dict) -> None:
         gid = str(body.get("gid", ""))
         g = self.groups.get(gid)
-        if g is None or str(body.get("s", "")) not in g.get("links", {}):
+        if g is None:
+            return
+        st = g["state"]
+        if body.get("pub") and st.get("public"):
+            # Grupo público: entra quien lo pida, salvo vetados (sin enlace)
+            if not is_admin(st, self.me) or sender in st.get("settings", {}).get("banned", []) \
+                    or self._blocked(sender) or not self._public_join_allowed(gid):
+                return
+            self._learn_x(sender, body.get("x"), body.get("nick"))
+            await self.group_add(gid, [self.uid(sender)])
+            return
+        if str(body.get("s", "")) not in g.get("links", {}):
             return
         if is_admin(g["state"], self.me):
             await self.group_add(gid, [self.uid(sender)])

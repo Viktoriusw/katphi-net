@@ -23,6 +23,7 @@ from typing import Dict, List, Optional
 
 from katnet.feature import Feature
 from katnet.identity import KeyPair, b32, b64, parse_key, short_id, unb64, write_secret
+from katnet.plus import FREE_MAX_BROADCAST_HEIGHT, NAME as PLUS_NAME, WHERE as PLUS_WHERE
 
 from .blocklist import Blocklist
 from .directory import CATEGORIES, Directory
@@ -83,6 +84,8 @@ class Broadcast:
         self._end_timer: Optional[asyncio.TimerHandle] = None
         self._announce_task: Optional[asyncio.Task] = None
         self._announces = 0
+        self.source_rejected = False    # vídeo por encima de lo permitido sin Plus
+        self.notice = ""
 
     @property
     def room_id(self) -> str:
@@ -92,7 +95,8 @@ class Broadcast:
         d = {"room_id": self.room_id, "state": self.state, "obs_connected": self.publishing,
              "renditions": list(self.renditions.values()), "started": self.started_ms,
              "rtmp_url": self.node.rtmp_url(), "stream_key": self.room.stream_key,
-             "viewers": self.node.viewer_count(self.room.key.public)}
+             "viewers": self.node.viewer_count(self.room.key.public),
+             "notice": self.notice, "max_height": self.node.max_broadcast_height()}
         if self.src:
             d["swarm"] = self.src.info()
         if self.low:
@@ -105,6 +109,8 @@ class Broadcast:
         if self.publishing:
             return None
         self.publishing = True
+        self.source_rejected = False
+        self.notice = ""
         if self._end_timer:
             self._end_timer.cancel()
             self._end_timer = None
@@ -122,9 +128,22 @@ class Broadcast:
     def _on_init(self, init: InitInfo) -> None:
         if self.src is None:
             return
+        v = init.video
+        limit = self.node.max_broadcast_height()
+        if limit and v is not None and (v.height or 0) > limit:
+            # Sin Katphi Net Plus no se publica vídeo por encima de `limit`
+            self.source_rejected = True
+            self.notice = (f"Sin {PLUS_NAME} se emite como máximo a {limit}p y tu emisión es de "
+                           f"{v.height}p. En OBS, baja la resolución de salida a {limit}p o menos "
+                           "(Ajustes > Vídeo) y vuelve a iniciar la emisión, o hazte con Plus. " + PLUS_WHERE)
+            logger.info("Sala %s: emisión de %sp rechazada sin Plus (máximo %sp)",
+                        short_id(self.room.key.public), v.height, limit)
+            self.node.emit("broadcast", self.info())
+            return
+        self.source_rejected = False
+        self.notice = ""
         rec = InitRecord(init.iv, init.data, init.codecs).sign(self.room.key, self.src.sid)
         self.src.set_init(rec)
-        v = init.video
         self.renditions["src"] = {"r": "src", "codecs": init.codecs,
                                   "w": v.width if v else 0, "h": v.height if v else 0,
                                   "kbps": int(self.meta.get("videodatarate", 0) or 0)
@@ -142,7 +161,7 @@ class Broadcast:
         self.node.emit("broadcast", self.info())
 
     def _on_piece(self, info: PieceInfo, data: bytes) -> None:
-        if self.src is None:        # emisión ya parada; OBS aún envía
+        if self.src is None or self.source_rejected:    # parada, o vídeo no permitido sin Plus
             return
         piece = Piece(info, data).sign(self.room.key, self.src.sid)
         self.src.add_local_piece(piece)
@@ -295,6 +314,10 @@ class TVFeature(Feature):
 
     def emit(self, event: str, data) -> None:
         self.node.emit(event, data)
+
+    def max_broadcast_height(self) -> Optional[int]:
+        """Resolución máxima de emisión: sin límite con Katphi Net Plus."""
+        return None if self.node.plus else FREE_MAX_BROADCAST_HEIGHT
 
     def attach(self, node) -> None:
         super().attach(node)

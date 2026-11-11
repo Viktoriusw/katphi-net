@@ -110,14 +110,14 @@ assert chat.runtime is rt and files.runtime is rt
 br = rt.bridge
 assert pump(20, lambda: br.ready and br.features == ["tv", "chat", "files"]), br.features
 rt.open("chat")
-assert list(rt.window.pages) == ["tv", "chat", "vault", "files", "network", "settings"]
+assert list(rt.window.pages) == ["tv", "chat", "vault", "files", "search", "network", "settings"]
 node = br.node
 
 # Se desinstala Katphi TV, cuyo katnet era el cargado: el resto sigue igual
 unload("katphi_tv", m_tv)
 assert "katnet" not in sys.modules
 assert pump(10, lambda: br.features == ["chat", "files"]), br.features
-assert br.node is node and list(rt.window.pages) == ["chat", "vault", "files", "network", "settings"]
+assert br.node is node and list(rt.window.pages) == ["chat", "vault", "files", "search", "network", "settings"]
 res = {}
 br.call("vault_create", "contraseña larga", 128, "", on_done=lambda r: res.setdefault("v", r),
         on_error=lambda e: res.setdefault("e", e))

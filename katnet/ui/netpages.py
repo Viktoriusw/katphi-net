@@ -9,12 +9,15 @@ from __future__ import annotations
 from typing import Dict, List, Optional
 
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QCheckBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView,
                                QLabel, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea,
                                QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from .common import label
 from .style import esc, fmt_kbps
+from ..plus import FREE_MAX_BROADCAST_HEIGHT, FREE_MAX_FILE_BYTES, NAME as PLUS_NAME, PRICE as PLUS_PRICE, \
+    WHERE as PLUS_WHERE, fmt_mb
 
 P2P_NOTE = (
     "Katphi Net no tiene servidores: cada nodo reenvía datos a otros (vídeo de las salas, "
@@ -266,12 +269,56 @@ class GeneralSection(SettingsSection):
         self.nick.setMaxLength(32)
         self.nick.setPlaceholderText("cómo te ven los demás")
         self.form.addRow("Tu nombre", self.nick)
+        self.nick_hint = muted("")
+        self.form.addRow("", self.nick_hint)
+        idrow = QWidget()
+        ih = QHBoxLayout(idrow)
+        ih.setContentsMargins(0, 0, 0, 0)
+        self.user_id = QLabel("—")
+        self.user_id.setWordWrap(True)
+        self.user_id.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        ih.addWidget(self.user_id, 1)
+        copy = QPushButton("Copiar")
+        copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(
+            (self.bridge.last_status or {}).get("user_id", "")))
+        ih.addWidget(copy, 0, Qt.AlignTop)
+        self.form.addRow("Tu ID de usuario", idrow)
+        self.form.addRow("", muted("El ID es fijo: es tu identidad en Katphi Net. El nombre lo puedes "
+                                   "cambiar cuando quieras; los demás lo ven junto a las primeras "
+                                   "letras de tu ID (#XXXX) para no confundirte con otro."))
+        self.discoverable = QCheckBox("Aparecer en el buscador de usuarios")
+        self.discoverable.setToolTip("Publica tu nombre, tu ID y tu frase para que otros te encuentren. "
+                                     "Desactivado, solo te encuentra quien ya tiene tu ID.")
+        self.form.addRow("", self.discoverable)
+        self.bio = QLineEdit()
+        self.bio.setMaxLength(160)
+        self.bio.setPlaceholderText("frase de tu perfil (opcional)")
+        self.form.addRow("Tu frase", self.bio)
+        self.plus = muted("")
+        self.plus.setWordWrap(True)
+        self.form.addRow(PLUS_NAME, self.plus)
+        bridge.status_changed.connect(self._show_plus)
+        self._show_plus(bridge.last_status or {})
+
+    def _show_plus(self, st: dict) -> None:
+        st = st or {}
+        if st.get("user_id"):
+            self.user_id.setText(st["user_id"])
+            self.nick_hint.setText(f"Te ven como: {st.get('nickname', '')}  ·  #{st.get('user_tag', '')}")
+        active = bool(st.get("plus", self.bridge.plus))
+        self.plus.setText("Activo." if active else
+                          f"No activo. Sin Plus puedes enviar archivos de hasta {fmt_mb(FREE_MAX_FILE_BYTES)} "
+                          f"y emitir en TV hasta {FREE_MAX_BROADCAST_HEIGHT}p. Con Plus ({PLUS_PRICE}) no hay límites "
+                          f"y puedes crear grupos privados. {PLUS_WHERE}")
 
     def fill(self, s: dict) -> None:
         self.nick.setText(s.get("nickname", ""))
+        self.discoverable.setChecked(bool(s.get("discoverable", False)))
+        self.bio.setText(s.get("bio", ""))
 
     def values(self) -> dict:
-        return {"nickname": self.nick.text().strip()}
+        return {"nickname": self.nick.text().strip(), "discoverable": self.discoverable.isChecked(),
+                "bio": self.bio.text().strip()[:160]}
 
 
 class NetworkSection(SettingsSection):
@@ -302,6 +349,8 @@ class NetworkSection(SettingsSection):
         f.addRow("", self.fixed)
         f.addRow("Puerto P2P", self.port)
         f.addRow("Nodos de arranque", self.boot)
+        f.addRow("", muted("En la red Tor se usan siempre los nodos oficiales de Katphi, además de los "
+                           "que añadas aquí."))
 
     def fill(self, s: dict) -> None:
         self.tor_binary.setText(s.get("tor_binary", ""))

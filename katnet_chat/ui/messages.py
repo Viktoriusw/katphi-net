@@ -769,8 +769,15 @@ class NewChatDialog(FormDialog):
             self.add("O elige un contacto", self.list)
 
 
+PUBLIC_HINT = ("Público: aparece en el buscador de Katphi Net y cualquiera puede unirse. "
+               "Los mensajes viajan cifrados, pero no son confidenciales.")
+PRIVATE_HINT = "Privado: solo se entra por invitación o con un enlace."
+PLUS_HINT = ("Los grupos y canales privados necesitan Katphi Net Plus. "
+             "Se contrata en katphi.com, en el panel de tu cuenta (Tu plan).")
+
+
 class NewGroupDialog(FormDialog):
-    def __init__(self, parent, contacts: List[dict], channel: bool = False):
+    def __init__(self, parent, contacts: List[dict], channel: bool = False, plus: bool = False):
         super().__init__(parent, "Nuevo canal" if channel else "Nuevo grupo", "Crear")
         self.name = QLineEdit()
         self.name.setMaxLength(80)
@@ -787,11 +794,34 @@ class NewGroupDialog(FormDialog):
         bv.addWidget(self.kind_group)
         bv.addWidget(self.kind_channel)
         self.add("Tipo", box)
+        self.vis_public = QRadioButton("Público")
+        self.vis_private = QRadioButton("Privado")
+        (self.vis_private if plus else self.vis_public).setChecked(True)
+        self.vis_private.setEnabled(plus)
+        if not plus:
+            self.vis_private.setToolTip(PLUS_HINT)
+        vis = QWidget()
+        vv = QVBoxLayout(vis)
+        vv.setContentsMargins(0, 0, 0, 0)
+        vv.addWidget(self.vis_public)
+        vv.addWidget(self.vis_private)
+        self.vis_hint = label("", "knMuted", wrap=True)
+        vv.addWidget(self.vis_hint)
+        self.add("Visibilidad", vis)
+        self.vis_public.toggled.connect(lambda _c: self._vis_hint(plus))
+        self._vis_hint(plus)
         self.picker = ContactPicker(contacts)
         self.add("Miembros", self.picker)
         self.extra = QLineEdit()
         self.extra.setPlaceholderText("Otros IDs separados por comas (opcional)")
         self.add("", self.extra)
+
+    def _vis_hint(self, plus: bool) -> None:
+        text = PUBLIC_HINT if self.vis_public.isChecked() else PRIVATE_HINT
+        self.vis_hint.setText(text if plus else text + " " + PLUS_HINT)
+
+    def is_public(self) -> bool:
+        return self.vis_public.isChecked()
 
     def members(self) -> List[str]:
         extra = [x.strip() for x in self.extra.text().split(",") if x.strip()]
@@ -813,6 +843,8 @@ class GroupInfoDialog(FormDialog):
         self.add("Descripción", self.about)
         self.invite = QCheckBox("Los miembros también pueden invitar")
         self.add("", self.invite)
+        self.public = QCheckBox("Público (aparece en el buscador y cualquiera puede unirse)")
+        self.add("", self.public)
         self.members = QListWidget()
         self.members.setMinimumHeight(220)
         self.members.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -842,8 +874,14 @@ class GroupInfoDialog(FormDialog):
         self.name.setText(info["name"])
         self.about.setText(info.get("about", ""))
         self.invite.setChecked(info.get("invite") == "members")
+        self.public.setChecked(bool(info.get("public")))
         for w in (self.name, self.about, self.invite, self.revoke_btn):
             w.setEnabled(admin)
+        plus = bool(getattr(self.bridge, "plus", False))
+        # Pasar a privado necesita Plus; volver a público, no
+        self.public.setEnabled(admin and (plus or not info.get("public")))
+        if admin and info.get("public") and not plus:
+            self.public.setToolTip(PLUS_HINT)
         self.ok.setVisible(admin)
         can_invite = admin or info.get("invite") == "members"
         self.add_btn.setEnabled(can_invite)
@@ -913,7 +951,8 @@ class GroupInfoDialog(FormDialog):
     def accept(self) -> None:
         if self.info.get("my_role") in ("owner", "admin"):
             self.bridge.call("group_update", self.gid, self.name.text(), self.about.text(),
-                             "members" if self.invite.isChecked() else "admins")
+                             "members" if self.invite.isChecked() else "admins",
+                             self.public.isChecked(), on_error=lambda e: error(self.parent(), e))
         super().accept()
 
 
@@ -1233,11 +1272,12 @@ class MessagesPage(QWidget):
         self.bridge.call("contacts", on_done=lambda cs: self._new_group_dialog(cs, channel))
 
     def _new_group_dialog(self, contacts: List[dict], channel: bool) -> None:
-        dlg = NewGroupDialog(self, contacts, channel)
+        dlg = NewGroupDialog(self, contacts, channel, plus=bool(getattr(self.bridge, "plus", False)))
         if not dlg.exec() or not dlg.name.text().strip():
             return
         kind = "channel" if dlg.kind_channel.isChecked() else "group"
         self.bridge.call("create_group", dlg.name.text().strip(), dlg.members(), kind, dlg.about.text(),
+                         dlg.is_public(),
                          on_done=lambda conv: (self._update_conv(conv), self.open_conv(conv["id"])),
                          on_error=lambda e: error(self, e))
 

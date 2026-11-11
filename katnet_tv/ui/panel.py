@@ -3,6 +3,7 @@ Páginas de Katphi TV: Salas · Emitir. Red y Ajustes son comunes (katnet.ui.net
 """
 from __future__ import annotations
 
+import html
 import logging
 from typing import Callable, Optional
 
@@ -425,7 +426,10 @@ class KatphiTVPanel(KatphiPanelBase):
             self.bc_stats.setText("")
             return
         state = bc.get("state")
-        if state == "live":
+        if bc.get("notice"):
+            warn = self.get_theme_colors()["error"]
+            self.bc_state.setText(f"<span style='color:{warn}'>{html.escape(bc['notice'])}</span>")
+        elif state == "live":
             err = self.get_theme_colors()["error"]
             self.bc_state.setText(f"<b style='color:{err}'>EN DIRECTO</b> · {fmt_duration(bc.get('started'))}"
                                   + ("" if bc.get("obs_connected") else " · OBS desconectado, esperando…"))
