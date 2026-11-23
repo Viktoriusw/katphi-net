@@ -24,6 +24,7 @@ La presencia (``pres``, cada 45 s) sirve para estimar los espectadores.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import asyncio
 import collections
 import json
@@ -197,10 +198,10 @@ class Chat:
             return False
         me = b64(self.key_for(room).public)
         if rc.is_banned(me):
-            self._emit(rc, "system", {"text": "Estás baneado en esta sala."})
+            self._emit(rc, "system", {"text": tr("Estás baneado en esta sala.")})
             return False
         if not self._rate_ok(rc, me, consume=False):
-            self._emit(rc, "system", {"text": "Vas demasiado rápido; espera unos segundos."})
+            self._emit(rc, "system", {"text": tr("Vas demasiado rápido; espera unos segundos.")})
             return False
         rc.spoke = True
         self._publish(rc, {"k": "msg", "n": self.nick_for(room)[:MAX_NICK], "x": text})
@@ -213,7 +214,7 @@ class Chat:
         owner = self.owned.get(key)
         rc = self.rooms.get(key)
         if owner is None or rc is None:
-            raise PermissionError("no eres el dueño de la sala")
+            raise PermissionError(tr("no eres el dueño de la sala"))
         version = max(rc.mods_version + 1, int(time.time()))
         # Sin el campo "own" (clave de usuario del dueño): el dueño escribe con la
         # clave de la sala. Se sigue leyendo por compatibilidad con emisores 1.1.1.
@@ -379,7 +380,7 @@ class Chat:
             try:
                 cb(b32(rc.room), event, data)
             except Exception:
-                logger.exception("Error notificando el chat")
+                logger.exception(tr("Error notificando el chat"))
 
     # ── Historial al entrar ──────────────────────────────────────────────
 

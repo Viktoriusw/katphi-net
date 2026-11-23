@@ -11,18 +11,25 @@ Solo hay una vigilancia por proceso aunque estén instalados los tres plugins
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import logging
 import os
 import sys
+import threading
+import time
 from datetime import datetime, timezone
 
-from PySide6.QtCore import QObject, QTimer
+from PySide6.QtCore import QObject, QTimer, Signal
 
+from .. import plus_ticket
+from ..identity import unb64
 from ..plus import LICENSE_ID
 
 logger = logging.getLogger(__name__)
 
 CHECK_MS = 60_000
+TICKET_RETRY_S = 10 * 60          # tras un fallo al pedir tickets
+TICKET_BATCH = 8                  # claves por petición (límite del servidor)
 
 
 def _expired(expires_at) -> bool:
@@ -63,8 +70,72 @@ def browser_has_plus() -> bool:
             return False
         return not _expired(getattr(lic, "expires_at", None))
     except Exception:
-        logger.exception("No se pudo leer la licencia de Katphi Net Plus")
+        logger.exception(tr("No se pudo leer la licencia de Katphi Net Plus"))
         return False
+
+
+class TicketFetcher(QObject):
+    """Pide al servidor de Katphi los tickets Plus que necesita el nodo.
+
+    Las claves salen cegadas (plus_ticket.blind): el servidor comprueba que la
+    cuenta tiene Plus y las firma sin poder ver cuáles son. La red va en un hilo
+    aparte con la sesión del navegador (backend_integration)."""
+
+    done = Signal(object)
+
+    def __init__(self, runtime):
+        super().__init__(runtime)
+        self.runtime = runtime
+        self.busy = False
+        self.next_try = 0.0
+        self.done.connect(self._deliver)
+
+    def maybe_fetch(self) -> None:
+        bridge = self.runtime.bridge
+        if self.busy or time.time() < self.next_try or not getattr(bridge, "ready", False):
+            return
+        self.busy = True
+        bridge.call("plus_ticket_needs", on_done=self._got_needs, on_error=self._failed)
+
+    def _failed(self, _err) -> None:
+        self.busy = False
+
+    def _got_needs(self, needs) -> None:
+        if not needs:
+            self.busy = False
+            return
+        threading.Thread(target=self._fetch, args=(list(needs),), daemon=True,
+                         name="katnet-plus-tickets").start()
+
+    def _fetch(self, needs) -> None:
+        try:
+            from backend_integration import backend_integration as bi
+            r = bi._make_request("GET", "/katnet/ticket/key")
+            if not r.success or not isinstance(r.data, dict):
+                raise RuntimeError(r.message or tr("sin certificado"))
+            cert = r.data["cert"]
+            tickets = {}
+            for i in range(0, len(needs), TICKET_BATCH):
+                part = needs[i:i + TICKET_BATCH]
+                states = [plus_ticket.blind(cert, unb64(k)) for k in part]
+                r = bi._make_request("POST", "/katnet/ticket",
+                                     json={"kid": cert["kid"], "blinded": [b for b, _ in states]})
+                if not r.success or not isinstance(r.data, dict):
+                    raise RuntimeError(r.message or f"error {r.status_code}")
+                for k, (_b, st), sig in zip(part, states, r.data.get("signatures", [])):
+                    tickets[k] = plus_ticket.unblind(st, sig)
+            self.done.emit(tickets)
+        except Exception as e:
+            logger.warning(tr("No se pudieron obtener los tickets de Katphi Net Plus: %s"), e)
+            self.done.emit(None)
+
+    def _deliver(self, tickets) -> None:
+        self.busy = False
+        if not tickets:
+            self.next_try = time.time() + TICKET_RETRY_S
+            return
+        self.next_try = 0.0
+        self.runtime.bridge.call("add_plus_tickets", tickets)
 
 
 class PlusWatch(QObject):
@@ -75,6 +146,7 @@ class PlusWatch(QObject):
         self.timer.setInterval(CHECK_MS)
         self.timer.timeout.connect(self.check)
         self.timer.start()
+        self.tickets = TicketFetcher(runtime)
         self._connect_backend()
         self.check()
 
@@ -94,7 +166,11 @@ class PlusWatch(QObject):
                     pass
 
     def check(self) -> None:
-        self.runtime.set_plus(browser_has_plus())
+        active = browser_has_plus()
+        self.runtime.set_plus(active)
+        if active:
+            # Diferido: set_plus llega al nodo antes de preguntarle qué le falta
+            QTimer.singleShot(2000, self.tickets.maybe_fetch)
 
 
 def ensure_watch(runtime) -> None:

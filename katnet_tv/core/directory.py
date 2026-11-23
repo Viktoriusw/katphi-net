@@ -13,6 +13,7 @@ válidos, demasiado frecuentes o de salas bloqueadas no se reenvían.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import asyncio
 import hashlib
 import json
@@ -228,7 +229,7 @@ class Directory:
             try:
                 cb()
             except Exception:
-                logger.exception("Error notificando el directorio")
+                logger.exception(tr("Error notificando el directorio"))
 
     def _on_connected(self, conn: Connection) -> None:
         # Al entrar en la red se pide la lista a los primeros vecinos para no
@@ -299,4 +300,4 @@ class Directory:
         try:
             await self.dht.put(room_record_key(room), ann)
         except Exception as e:
-            logger.debug("No se pudo guardar la sala en la DHT: %s", e)
+            logger.debug(tr("No se pudo guardar la sala en la DHT: %s"), e)

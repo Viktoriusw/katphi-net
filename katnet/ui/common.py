@@ -1,6 +1,7 @@
 """Piezas comunes de la interfaz de Katphi Net."""
 from __future__ import annotations
 
+from katnet._tr import tr
 import hashlib
 from typing import Callable, List, Optional
 
@@ -165,28 +166,28 @@ def ask_text(parent, title: str, prompt: str, text: str = "") -> Optional[str]:
     return value if ok and value else None
 
 
-def confirm(parent, title: str, text: str, danger_text: str = "Aceptar") -> bool:
+def confirm(parent, title: str, text: str, danger_text: str = tr("Aceptar")) -> bool:
     box = QMessageBox(parent)
     box.setWindowTitle(title)
     box.setText(text)
     yes = box.addButton(danger_text, QMessageBox.AcceptRole)
-    box.addButton("Cancelar", QMessageBox.RejectRole)
+    box.addButton(tr("Cancelar"), QMessageBox.RejectRole)
     box.exec()
     return box.clickedButton() is yes
 
 
 def error(parent, err) -> None:
-    QMessageBox.warning(parent, "Katphi Net", str(err))
+    QMessageBox.warning(parent, tr("Katphi Net"), str(err))
 
 
 def info(parent, text: str) -> None:
-    QMessageBox.information(parent, "Katphi Net", text)
+    QMessageBox.information(parent, tr("Katphi Net"), text)
 
 
 class FormDialog(QDialog):
     """Diálogo simple: campos apilados y botones Aceptar/Cancelar."""
 
-    def __init__(self, parent, title: str, ok_text: str = "Aceptar"):
+    def __init__(self, parent, title: str, ok_text: str = tr("Aceptar")):
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setMinimumWidth(420)
@@ -196,7 +197,7 @@ class FormDialog(QDialog):
         buttons = QDialogButtonBox()
         self.ok = buttons.addButton(ok_text, QDialogButtonBox.AcceptRole)
         self.ok.setProperty("role", "primary")
-        buttons.addButton("Cancelar", QDialogButtonBox.RejectRole)
+        buttons.addButton(tr("Cancelar"), QDialogButtonBox.RejectRole)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         self.layout_.addWidget(buttons)

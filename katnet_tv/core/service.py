@@ -12,6 +12,7 @@ transcodificación opcional y servidor HTTP para el reproductor.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import asyncio
 import json
 import logging
@@ -24,6 +25,7 @@ from typing import Dict, List, Optional
 from katnet.feature import Feature
 from katnet.identity import KeyPair, b32, b64, parse_key, short_id, unb64, write_secret
 from katnet.plus import FREE_MAX_BROADCAST_HEIGHT, NAME as PLUS_NAME, WHERE as PLUS_WHERE
+from katnet.plus_ticket import ticket_valid
 
 from .blocklist import Blocklist
 from .directory import CATEGORIES, Directory
@@ -36,6 +38,8 @@ from .stream.piece import InitRecord, Piece
 from .stream.swarm import Swarm, SwarmService
 
 logger = logging.getLogger(__name__)
+
+PLUS_HD_REASON = tr("emisión por encima de 720p sin Katphi Net Plus")
 
 OBS_RECONNECT_GRACE = 20
 ANNOUNCE_INTERVAL = 30
@@ -96,7 +100,7 @@ class Broadcast:
              "renditions": list(self.renditions.values()), "started": self.started_ms,
              "rtmp_url": self.node.rtmp_url(), "stream_key": self.room.stream_key,
              "viewers": self.node.viewer_count(self.room.key.public),
-             "notice": self.notice, "max_height": self.node.max_broadcast_height()}
+             "notice": self.notice, "max_height": self.node.max_broadcast_height(self.room.key.public)}
         if self.src:
             d["swarm"] = self.src.info()
         if self.low:
@@ -129,14 +133,17 @@ class Broadcast:
         if self.src is None:
             return
         v = init.video
-        limit = self.node.max_broadcast_height()
+        limit = self.node.max_broadcast_height(self.room.key.public)
         if limit and v is not None and (v.height or 0) > limit:
-            # Sin Katphi Net Plus no se publica vídeo por encima de `limit`
+            # Sin Katphi Net Plus (o sin su ticket para esta sala) no se publica vídeo
+            # por encima de `limit`: los espectadores con clientes oficiales lo rechazarían
             self.source_rejected = True
-            self.notice = (f"Sin {PLUS_NAME} se emite como máximo a {limit}p y tu emisión es de "
-                           f"{v.height}p. En OBS, baja la resolución de salida a {limit}p o menos "
-                           "(Ajustes > Vídeo) y vuelve a iniciar la emisión, o hazte con Plus. " + PLUS_WHERE)
-            logger.info("Sala %s: emisión de %sp rechazada sin Plus (máximo %sp)",
+            if self.node.node.plus:
+                self.notice = (tr("{PLUS_NAME} está activo, pero esta sala aún no está verificada con el servidor de Katphi, así que de momento se emite como máximo a {limit}p. Espera un minuto (con la sesión iniciada en el navegador) y vuelve a iniciar la emisión en OBS.", PLUS_NAME=PLUS_NAME, limit=limit))
+            else:
+                self.notice = (tr("Sin {PLUS_NAME} se emite como máximo a {limit}p y tu emisión es de {height}p. En OBS, baja la resolución de salida a {limit}p o menos (Ajustes > Vídeo) y vuelve a iniciar la emisión, o hazte con Plus. ", PLUS_NAME=PLUS_NAME, limit=limit, height=v.height)
+                               + PLUS_WHERE)
+            logger.info(tr("Sala %s: emisión de %sp rechazada sin Plus (máximo %sp)"),
                         short_id(self.room.key.public), v.height, limit)
             self.node.emit("broadcast", self.info())
             return
@@ -156,7 +163,7 @@ class Broadcast:
         if self.state != "live":
             self.state = "live"
             self.started_ms = int(time.time() * 1000)
-            logger.info("Sala %s en directo", short_id(self.room.key.public))
+            logger.info(tr("Sala %s en directo"), short_id(self.room.key.public))
             self._announce_task = self.node.host.spawn(self._announce_loop())
         self.node.emit("broadcast", self.info())
 
@@ -229,7 +236,13 @@ class Broadcast:
                 "viewers": self.node.viewer_count(r.key.public),
                 "rends": [dict(r) for r in self.renditions.values()], "started": self.started_ms,
                 "node": b64(self.node.host.peer_id), "addrs": self.node.host.listen_addrs(),
-                "live": live}
+                "live": live, **self._plus_field()}
+
+    def _plus_field(self) -> dict:
+        """Ticket Plus de la sala: sin él, los clientes oficiales no reproducen
+        emisiones por encima de 720p."""
+        ticket = self.node.node.plus_ticket(self.room.key.public)
+        return {"plus": ticket} if ticket else {}
 
     async def _announce_loop(self) -> None:
         while self.state == "live":
@@ -239,7 +252,7 @@ class Broadcast:
                                                   self.seq, to_dht=self._announces % 10 == 0)
                 self._announces += 1
             except Exception:
-                logger.exception("Error anunciando la sala")
+                logger.exception(tr("Error anunciando la sala"))
             await asyncio.sleep(ANNOUNCE_INTERVAL)
 
     async def end_live(self) -> None:
@@ -258,7 +271,7 @@ class Broadcast:
             await self.transcoder.stop()
             self.transcoder = None
         self.renditions.clear()
-        logger.info("Fin del directo de %s", short_id(self.room.key.public))
+        logger.info(tr("Fin del directo de %s"), short_id(self.room.key.public))
         self.node.emit("broadcast", self.info())
 
     async def stop(self) -> None:
@@ -315,9 +328,24 @@ class TVFeature(Feature):
     def emit(self, event: str, data) -> None:
         self.node.emit(event, data)
 
-    def max_broadcast_height(self) -> Optional[int]:
-        """Resolución máxima de emisión: sin límite con Katphi Net Plus."""
-        return None if self.node.plus else FREE_MAX_BROADCAST_HEIGHT
+    def max_broadcast_height(self, room_key: Optional[bytes] = None) -> Optional[int]:
+        """Resolución máxima de emisión: sin límite con Katphi Net Plus (y, para una
+        sala concreta, con su ticket Plus firmado)."""
+        if not self.node.plus:
+            return FREE_MAX_BROADCAST_HEIGHT
+        if room_key is not None and self.node.plus_ticket(room_key) is None:
+            return FREE_MAX_BROADCAST_HEIGHT
+        return None
+
+    def plus_keys(self) -> list:
+        return [r.key.public for r in self.rooms.values()]
+
+    def room_hd_allowed(self, room: bytes) -> Optional[bool]:
+        """¿Puede esta sala emitir por encima de 720p? None si no se conoce su anuncio."""
+        info = self.directory.rooms.get(b32(room))
+        if info is None:
+            return None
+        return ticket_valid(info.ann.get("plus"), room)
 
     def attach(self, node) -> None:
         super().attach(node)
@@ -336,6 +364,7 @@ class TVFeature(Feature):
         self.swarms = SwarmService(node.host, node.dht, upload_kbps=s.upload_kbps,
                                    super_peer_mode=s.super_peer)
         self.swarms.on_media_rejected = lambda sw, reason: self.reject_room(sw.room, reason)
+        self.swarms.hd_allowed = self.room_hd_allowed
         self.rtmp = RtmpServer(self._authorize, host=s.rtmp_host, port=s.rtmp_port)
         self.http = HttpServer(self, port=s.http_port)
         self._load_rooms()
@@ -347,7 +376,7 @@ class TVFeature(Feature):
             try:
                 await self.rtmp.start()
             except OSError as e:
-                logger.warning("Puerto RTMP %s ocupado (%s); se usa otro", self.rtmp.port, e)
+                logger.warning(tr("Puerto RTMP %s ocupado (%s); se usa otro"), self.rtmp.port, e)
                 self.rtmp.port = 0
                 await self.rtmp.start()
         if self.enable_http:
@@ -452,7 +481,7 @@ class TVFeature(Feature):
         try:
             items = json.loads(path.read_text("utf-8"))
         except Exception as e:
-            logger.warning("rooms.json no válido: %s", e)
+            logger.warning(tr("rooms.json no válido: %s"), e)
             return
         for it in items if isinstance(items, list) else []:
             try:
@@ -467,7 +496,7 @@ class TVFeature(Feature):
                     room.stream_key = "ktv_" + secrets.token_urlsafe(18)
                 self.rooms[room.room_id] = room
             except Exception as e:
-                logger.warning("Sala propia no válida en rooms.json: %s", e)
+                logger.warning(tr("Sala propia no válida en rooms.json: %s"), e)
 
     def _save_rooms(self) -> None:
         path = self._rooms_file()
@@ -488,7 +517,7 @@ class TVFeature(Feature):
                     nsfw: bool = False, tags: Optional[List[str]] = None) -> dict:
         title = (title or "").strip()[:120]
         if not title:
-            raise ValueError("La sala necesita un título")
+            raise ValueError(tr("La sala necesita un título"))
         key = KeyPair()
         write_secret(self.data_dir / "rooms" / f"{key.id_text}.key", key.seed())
         room = OwnedRoom(key, title, category if category in CATEGORIES else "other",
@@ -589,7 +618,7 @@ class TVFeature(Feature):
         if rid in self.rejected:
             return
         self.rejected[rid] = reason
-        logger.warning("Sala %s bloqueada: %s", short_id(room), reason)
+        logger.warning(tr("Sala %s bloqueada: %s"), short_id(room), reason)
         self.blocklist.reject_room(b64(room))
         if rid in self.watching:
             self.host.spawn(self.stop_watching(rid))
@@ -600,8 +629,10 @@ class TVFeature(Feature):
         room = parse_key(room_id)
         rid = b32(room)
         if rid in self.rejected:
-            raise RuntimeError("Esta sala se ha bloqueado por seguridad: "
-                               "su emisor envía datos que no son vídeo.")
+            if self.rejected[rid] == PLUS_HD_REASON:
+                raise RuntimeError(tr("Esta sala emite por encima de {FREE_MAX_BROADCAST_HEIGHT}p sin {PLUS_NAME}: los clientes oficiales no la reproducen.", FREE_MAX_BROADCAST_HEIGHT=FREE_MAX_BROADCAST_HEIGHT, PLUS_NAME=PLUS_NAME))
+            raise RuntimeError(tr("Esta sala se ha bloqueado por seguridad: "
+                               "su emisor envía datos que no son vídeo."))
         ann = await self.directory.lookup(room)
         rendition = self._pick_rendition(ann, quality if quality != "auto" else self.settings.default_quality)
         # Una sola calidad a la vez por sala
@@ -625,7 +656,7 @@ class TVFeature(Feature):
         rid = b32(parse_key(room_id))
         addr = self.node.node_address()
         if not addr:
-            raise RuntimeError("todavía no hay dirección: espera a que conecte Tor")
+            raise RuntimeError(tr("todavía no hay dirección: espera a que conecte Tor"))
         return f"ktv1/{rid}/{addr}"
 
     @staticmethod
@@ -633,11 +664,11 @@ class TVFeature(Feature):
         """``ktv1/<sala>/<dirección del nodo>`` → (id de sala, dirección)."""
         parts = (link or "").strip().split("/", 2)
         if len(parts) != 3 or parts[0] != "ktv1" or "@" not in parts[2]:
-            raise ValueError("enlace de sala no válido")
+            raise ValueError(tr("enlace de sala no válido"))
         try:
             rid = b32(parse_key(parts[1]))
         except Exception:
-            raise ValueError("enlace de sala no válido")
+            raise ValueError(tr("enlace de sala no válido"))
         return rid, parts[2]
 
     async def join_room_link(self, link: str) -> dict:

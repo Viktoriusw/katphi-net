@@ -13,6 +13,7 @@ actual del grupo y firmado por el remitente.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import hashlib
 import json
 import secrets
@@ -59,7 +60,7 @@ def _pad(data: bytes) -> bytes:
 def _unpad(data: bytes) -> bytes:
     (n,) = struct.unpack(">I", data[:4])
     if n > len(data) - 4:
-        raise EnvelopeError("relleno no válido")
+        raise EnvelopeError(tr("relleno no válido"))
     return data[4:4 + n]
 
 
@@ -72,16 +73,16 @@ def _inner(sender: KeyPair, body: dict, bind: bytes) -> bytes:
 def _open_inner(data: bytes, bind: bytes) -> Tuple[bytes, dict]:
     data = _unpad(data)
     if len(data) < 96:
-        raise EnvelopeError("sobre demasiado corto")
+        raise EnvelopeError(tr("sobre demasiado corto"))
     sender, sig, payload = data[:32], data[32:96], data[96:]
     if not verify(sender, sig, b"katphi-net msg\0" + bind + payload):
-        raise EnvelopeError("firma del remitente no válida")
+        raise EnvelopeError(tr("firma del remitente no válida"))
     try:
         body = json.loads(payload.decode("utf-8"))
     except Exception:
-        raise EnvelopeError("contenido no válido") from None
+        raise EnvelopeError(tr("contenido no válido")) from None
     if not isinstance(body, dict):
-        raise EnvelopeError("contenido no válido")
+        raise EnvelopeError(tr("contenido no válido"))
     return sender, body
 
 
@@ -94,14 +95,14 @@ def seal(recipient_x: bytes, sender: KeyPair, body: dict) -> bytes:
     inner = _inner(sender, body, recipient_x)
     env = MAGIC_DM + eph_pub + ChaCha20Poly1305(key).encrypt(b"\0" * 12, inner, MAGIC_DM)
     if len(env) > MAX_ENVELOPE:
-        raise EnvelopeError("mensaje demasiado grande")
+        raise EnvelopeError(tr("mensaje demasiado grande"))
     return env
 
 
 def open_sealed(envelope: bytes, my_x: X25519PrivateKey) -> Tuple[bytes, dict]:
     """Devuelve (clave Ed25519 del remitente, cuerpo)."""
     if not envelope.startswith(MAGIC_DM) or len(envelope) < 3 + 32 + 16:
-        raise EnvelopeError("no es un mensaje directo")
+        raise EnvelopeError(tr("no es un mensaje directo"))
     eph_pub = envelope[3:35]
     mine = x_pub(my_x)
     shared = my_x.exchange(X25519PublicKey.from_public_bytes(eph_pub))
@@ -110,7 +111,7 @@ def open_sealed(envelope: bytes, my_x: X25519PrivateKey) -> Tuple[bytes, dict]:
     try:
         inner = ChaCha20Poly1305(key).decrypt(b"\0" * 12, envelope[35:], MAGIC_DM)
     except Exception:
-        raise EnvelopeError("no es para mí o está dañado") from None
+        raise EnvelopeError(tr("no es para mí o está dañado")) from None
     return _open_inner(inner, mine)
 
 
@@ -126,7 +127,7 @@ def seal_group(group_id: str, key: bytes, sender: KeyPair, body: dict) -> bytes:
     inner = _inner(sender, body, tag)
     env = MAGIC_GROUP + tag + nonce + ChaCha20Poly1305(key).encrypt(nonce, inner, MAGIC_GROUP + tag)
     if len(env) > MAX_ENVELOPE:
-        raise EnvelopeError("mensaje demasiado grande")
+        raise EnvelopeError(tr("mensaje demasiado grande"))
     return env
 
 
@@ -141,7 +142,7 @@ def open_group(envelope: bytes, key: bytes) -> Tuple[bytes, dict]:
     try:
         inner = ChaCha20Poly1305(key).decrypt(envelope[19:31], envelope[31:], MAGIC_GROUP + tag)
     except Exception:
-        raise EnvelopeError("clave de grupo incorrecta o sobre dañado") from None
+        raise EnvelopeError(tr("clave de grupo incorrecta o sobre dañado")) from None
     return _open_inner(inner, tag)
 
 

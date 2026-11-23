@@ -7,6 +7,7 @@ super-peer. Las funciones son bloqueantes; se llaman desde un executor.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import logging
 import re
 import socket
@@ -111,11 +112,11 @@ class PortMapping:
             xml = _soap(url, service, "GetExternalIPAddress", {})
             m = re.search(r"<NewExternalIPAddress>([^<]+)</NewExternalIPAddress>", xml)
             self.external_ip = m.group(1).strip() if m else None
-            logger.info("UPnP: puerto %s abierto como %s:%s", port, self.external_ip,
+            logger.info(tr("UPnP: puerto %s abierto como %s:%s"), port, self.external_ip,
                         self.external_port)
             return (self.external_ip, self.external_port) if self.external_ip else None
         except Exception as e:
-            logger.debug("UPnP no disponible: %s", e)
+            logger.debug(tr("UPnP no disponible: %s"), e)
             return None
 
     def unmap(self) -> None:

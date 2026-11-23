@@ -9,6 +9,7 @@ en la caja avcC/hvcC/av1C/vpcC/esds/dOps del MP4) o bien una muestra.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import struct
 from dataclasses import dataclass
 from typing import Optional, Tuple
@@ -173,7 +174,7 @@ class _Bits:
         while self.u(1) == 0:
             zeros += 1
             if zeros > 31:
-                raise ValueError("exp-golomb no válido")
+                raise ValueError(tr("exp-golomb no válido"))
         return (1 << zeros) - 1 + self.u(zeros)
 
     def se(self) -> int:

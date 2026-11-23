@@ -24,6 +24,10 @@ def use_data_dir(monkeypatch, path) -> None:
     from katnet import config, node
     monkeypatch.setattr(config, "default_data_dir", lambda: path)
     monkeypatch.setattr(node, "default_data_dir", lambda: path)
+    # Sin Plus: el navegador de los tests no debe depender de la sesión guardada
+    # en este equipo (ni pedir tickets al servidor real)
+    from katnet.ui import plus_watch
+    monkeypatch.setattr(plus_watch, "browser_has_plus", lambda: False)
 
 
 def app():

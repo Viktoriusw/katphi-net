@@ -11,6 +11,7 @@ Quien guarda un buzón solo ve sobres opacos de tamaño rellenado.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import asyncio
 import collections
 import logging
@@ -105,7 +106,7 @@ class MailboxService:
     def _key(self, h: dict) -> bytes:
         key = unb64(h.get("key", ""))
         if len(key) != 32:
-            raise ValueError("clave no válida")
+            raise ValueError(tr("clave no válida"))
         return key
 
     async def _on_put(self, conn: Connection, h: dict, payload: bytes):

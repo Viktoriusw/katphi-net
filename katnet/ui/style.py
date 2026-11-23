@@ -1,13 +1,14 @@
 """Colores del tema activo de Katphi y hojas de estilo comunes del plugin."""
 from __future__ import annotations
 
+from katnet._tr import tr
 import html
 import time
 
 CATEGORY_LABELS = {
-    "gaming": "Videojuegos", "music": "Música", "talk": "Charla", "creative": "Creatividad",
-    "irl": "IRL", "education": "Educación", "tech": "Tecnología", "sports": "Deportes",
-    "news": "Noticias", "other": "Otros",
+    "gaming": tr("Videojuegos"), "music": tr("Música"), "talk": tr("Charla"), "creative": tr("Creatividad"),
+    "irl": "IRL", "education": tr("Educación"), "tech": tr("Tecnología"), "sports": tr("Deportes"),
+    "news": tr("Noticias"), "other": tr("Otros"),
 }
 
 _FALLBACK = {

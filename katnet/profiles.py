@@ -13,6 +13,7 @@ interfaz se muestra junto a un sufijo del ID (``nick · #ABCD``).
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import asyncio
 import hashlib
 import json
@@ -164,7 +165,7 @@ class ProfileDirectory:
             try:
                 cb()
             except Exception:
-                logger.exception("Error notificando el directorio de perfiles")
+                logger.exception(tr("Error notificando el directorio de perfiles"))
 
     def _on_connected(self, conn: Connection) -> None:
         if len(self._synced) < 4 and conn.peer_id not in self._synced:

@@ -54,13 +54,14 @@ if PLUGIN_DIR in sys.path:          # katnet_files va dentro del plugin
 sys.path.insert(0, PLUGIN_DIR)
 
 from katnet.ui.plugin_support import KatnetPlugin  # noqa: E402
+from katnet._tr import tr  # noqa: E402  (después de elegir el núcleo katnet)
 from katnet.ui.runtime import PageSpec, RailSpec, SectionSpec  # noqa: E402,F401
 
 logger = logging.getLogger(__name__)
 if _katnet_version(os.path.dirname(os.path.dirname(os.path.abspath(sys.modules["katnet"].__file__)))) \
         < _katnet_version(PLUGIN_DIR):
-    logger.warning("Katphi Net: hay un núcleo katnet más antiguo cargado (%s); actualiza todos "
-                   "los plugins de Katphi Net", sys.modules["katnet"].__file__)
+    logger.warning(tr("Katphi Net: hay un núcleo katnet más antiguo cargado (%s); actualiza todos "
+                   "los plugins de Katphi Net"), sys.modules["katnet"].__file__)
 
 PLUGIN_ID = "katphi_files"
 PLUGIN_VERSION = "1.2.0"
@@ -70,8 +71,8 @@ class KatphiFilesPlugin(KatnetPlugin):
     PLUGIN_ID = PLUGIN_ID
     NAME = "Katphi Files"
     VERSION = PLUGIN_VERSION
-    DESCRIPTION = "Envío de archivos P2P sobre Tor, cifrado, verificado y reanudable, sin servidor."
-    TOOLTIP = "Katphi Files: enviar y recibir archivos"
+    DESCRIPTION = tr("Envío de archivos P2P sobre Tor, cifrado, verificado y reanudable, sin servidor.")
+    TOOLTIP = tr("Katphi Files: enviar y recibir archivos")
     ICON_PATH = os.path.join(PLUGIN_DIR, "assets", "files.svg")
     ICON = "assets/files.svg"
     TAGS = ["files", "p2p", "tor", "transfer", "encryption"]
@@ -88,7 +89,7 @@ class KatphiFilesPlugin(KatnetPlugin):
         def files_page(bridge, win):
             from katnet_files.ui.transfers import FilesPage
             return FilesPage(bridge)
-        return [PageSpec("files", "transfer", "Archivos", files_page, 40)]
+        return [PageSpec("files", "transfer", tr("Archivos"), files_page, 40)]
 
     def sections(self):
         from katnet_files.ui.transfers import FilesSection

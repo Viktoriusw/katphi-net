@@ -27,6 +27,7 @@ Historial, contactos y estado de grupos se guardan cifrados en la bóveda.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import asyncio
 import logging
 import random
@@ -41,7 +42,8 @@ from katnet.host import Connection, Host
 from katnet.identity import KeyPair, b32, b64, short_id, unb32, unb64, verify
 from katnet.kademlia import DHT
 from katnet.mailbox import MailboxService, group_box
-from katnet.plus import PlusRequired
+from katnet.plus import PlusRequired, PlusUnverified
+from katnet.plus_ticket import SKEW_S as TICKET_SKEW_S, ticket_valid
 from katnet.users import Users, new_id, now_ms
 from katnet.wire import canonical
 
@@ -92,11 +94,45 @@ def decode_link(code: str) -> Tuple[str, bytes, bytes]:
     if code.startswith("katphi:"):
         code = code[7:]
     if not code.startswith("kn-g-"):
-        raise ValueError("enlace de invitación no válido")
+        raise ValueError(tr("enlace de invitación no válido"))
     raw = unb32(code[5:])
     if len(raw) != 64:
-        raise ValueError("enlace de invitación no válido")
+        raise ValueError(tr("enlace de invitación no válido"))
     return b32(raw[:16]), raw[16:48], raw[48:]
+
+
+PRIVATE_PROOF_DOMAIN = b"katnet-private-group/v1\0"
+
+
+def private_proof_body(gid: str, at_ms: int) -> bytes:
+    return PRIVATE_PROOF_DOMAIN + canonical({"g": gid, "at": at_ms})
+
+
+def private_group_ok(state: dict, now: Optional[float] = None) -> bool:
+    """¿Puede un cliente oficial aceptar este estado de grupo?
+
+    Los grupos públicos y los anteriores a la 1.2 (sin campo "public") siempre.
+    Un grupo privado necesita la prueba de Katphi Net Plus de quien lo hizo
+    privado: su ticket, válido en ese instante, y su firma sobre (grupo, instante).
+    Limitación conocida: un cliente modificado que tuvo Plus puede fechar la
+    prueba en el pasado, dentro de la validez de un ticket que guardó."""
+    if "public" not in state or state.get("public") is not False:
+        return True
+    p = state.get("plus")
+    if not isinstance(p, dict):
+        return False
+    try:
+        key = unb64(p["k"])
+        at = int(p["at"])
+        sig = unb64(p["gs"])
+    except Exception:
+        return False
+    now = time.time() if now is None else now
+    if at / 1000 > now + TICKET_SKEW_S:
+        return False
+    if not verify(key, sig, private_proof_body(str(state.get("group", "")), at)):
+        return False
+    return ticket_valid(p.get("t"), key, at=at / 1000)
 
 
 class Messenger:
@@ -120,6 +156,8 @@ class Messenger:
         self.groups: Dict[str, dict] = {}   # gid -> {"state", "keys": {epoch: b64}, "links"}
         self.directory = directory          # grupos públicos de la red
         self.plus = False                   # Katphi Net Plus (lo fija ChatFeature)
+        # Ticket Plus propio para una clave (lo fija ChatFeature: NetNode.plus_ticket)
+        self.plus_ticket: Callable[..., Optional[dict]] = lambda key, at=None: None
         self._ann_seq = int(time.time())
         self._join_log: Dict[str, List[float]] = {}
         self._tag_to_group: Dict[str, Tuple[str, int]] = {}
@@ -136,7 +174,7 @@ class Messenger:
     @property
     def store(self):
         if not self.vault.unlocked or self.vault.store is None:
-            raise RuntimeError("la bóveda está bloqueada")
+            raise RuntimeError(tr("la bóveda está bloqueada"))
         return self.vault.store
 
     def emit(self, event: str, data) -> None:
@@ -144,7 +182,7 @@ class Messenger:
             try:
                 cb(event, data)
             except Exception:
-                logger.exception("Error en un oyente de mensajería")
+                logger.exception(tr("Error en un oyente de mensajería"))
 
     uid = staticmethod(Users.uid)
     pub_b64 = staticmethod(Users.pub_b64)
@@ -217,7 +255,7 @@ class Messenger:
             except asyncio.CancelledError:
                 raise
             except Exception:
-                logger.exception("Error en el bucle de mensajería")
+                logger.exception(tr("Error en el bucle de mensajería"))
             tick += 1
             await asyncio.sleep(15)
 
@@ -263,7 +301,7 @@ class Messenger:
     async def add_contact(self, user_id: str, alias: str = "") -> dict:
         pub = self.pub_b64(user_id)
         if pub == self.me:
-            raise ValueError("ese es tu propio ID")
+            raise ValueError(tr("ese es tu propio ID"))
         contacts = self._contacts()
         c = contacts.get(pub, {})
         c.update({"contact": True, "alias": alias[:40] or c.get("alias", ""), "blocked": False,
@@ -356,7 +394,7 @@ class Messenger:
         if conv is None:
             return
         if conv.get("gid") in self.groups:
-            raise ValueError("sal del grupo antes de borrar la conversación")
+            raise ValueError(tr("sal del grupo antes de borrar la conversación"))
         self.store.delete_conv(conv_id)
         ids = [c for c in self.store.get("convs", []) if c != conv_id]
         self.store.put("convs", ids)
@@ -384,7 +422,7 @@ class Messenger:
     def _add_message(self, conv: dict, msg: dict, incoming: bool) -> bool:
         if not self.store.add_msg(conv["id"], msg):
             return False
-        preview = msg.get("text") or (f"Archivo: {msg['file']['name']}" if msg.get("file") else "")
+        preview = msg.get("text") or (tr("Archivo: {value}", value=msg['file']['name']) if msg.get("file") else "")
         conv["last"] = preview[:120]
         conv["last_ts"] = max(conv.get("last_ts", 0), msg.get("ts", 0))
         if incoming:
@@ -403,10 +441,10 @@ class Messenger:
                         file: Optional[dict] = None) -> dict:
         text = (text or "").strip()[:MAX_TEXT]
         if not text and not file:
-            raise ValueError("mensaje vacío")
+            raise ValueError(tr("mensaje vacío"))
         conv = self._conv(conv_id)
         if conv is None:
-            raise ValueError("conversación desconocida")
+            raise ValueError(tr("conversación desconocida"))
         msg = {"id": new_id(), "conv": conv_id, "from": self.uid(self.me), "nick": self.nick,
                "text": text, "ts": now_ms(), "out": True, "status": "sending"}
         if reply:
@@ -431,7 +469,7 @@ class Messenger:
     async def send_file(self, conv_id: str, fid: Optional[str] = None, path: Optional[str] = None,
                         caption: str = "") -> dict:
         if self.files is None:
-            raise RuntimeError("para enviar archivos instala el plugin Katphi Files")
+            raise RuntimeError(tr("para enviar archivos instala el plugin Katphi Files"))
         offer = (await self.files.offer_from_vault(fid)) if fid else \
             (await self.files.offer_from_path(path))
         return await self.send_text(conv_id, caption, file=offer)
@@ -439,7 +477,7 @@ class Messenger:
     def open_dm(self, user_id: str) -> dict:
         pub = self.pub_b64(user_id)
         if pub == self.me:
-            raise ValueError("ese es tu propio ID")
+            raise ValueError(tr("ese es tu propio ID"))
         conv = self._conv("dm:" + self.uid(pub), create=True, peer=pub)
         self.host.spawn(self.lookup(pub, fresh=True))
         return self._conv_view(conv)
@@ -461,7 +499,7 @@ class Messenger:
     async def edit_message(self, conv_id: str, mid: str, text: str) -> None:
         msg = self.store.get_msg(mid)
         if not msg or not msg.get("out"):
-            raise ValueError("solo puedes editar tus mensajes")
+            raise ValueError(tr("solo puedes editar tus mensajes"))
         msg["text"] = text.strip()[:MAX_TEXT]
         msg["edited"] = True
         self._update_message(conv_id, msg)
@@ -561,7 +599,7 @@ class Messenger:
         try:
             self._handle_dm(sender, body)
         except Exception:
-            logger.exception("Error procesando un mensaje")
+            logger.exception(tr("Error procesando un mensaje"))
         return True
 
     def _on_group_envelope(self, env: bytes) -> bool:
@@ -588,10 +626,10 @@ class Messenger:
             sender, body = open_group(env, key)
             self._handle_group(gid, b64(sender), body)
         except EnvelopeError as e:
-            logger.debug("Sobre descartado: %s", e)
+            logger.debug(tr("Sobre descartado: %s"), e)
             return False
         except Exception:
-            logger.exception("Error procesando un mensaje")
+            logger.exception(tr("Error procesando un mensaje"))
             return False
         self._seen_env.add(eid)
         if len(self._seen_env) % 50 == 0:
@@ -656,7 +694,8 @@ class Messenger:
             self.host.spawn(self._on_add_request(sender, body))
 
     def _clean_file(self, f: dict, sender: str) -> dict:
-        out = {k: f[k] for k in ("xfer", "name", "size", "sha256", "hroot", "chunks", "token", "mime")
+        # "plus": ticket de Katphi Net Plus de quien envía (archivos de más de 100 MB)
+        out = {k: f[k] for k in ("xfer", "name", "size", "sha256", "hroot", "chunks", "token", "mime", "plus")
                if k in f}
         out["name"] = str(out.get("name", "archivo"))[:200].replace("/", "_")
         out["sources"] = [s for s in f.get("sources", [sender])[:20] if isinstance(s, str)]
@@ -736,6 +775,19 @@ class Messenger:
         env = seal(unb64(member_x), self.key, {"k": "gkey", "gid": gid, "e": epoch, "key": b64(key)})
         return b64(env)
 
+    def _plus_proof(self, gid: str, what: str) -> dict:
+        """Prueba de que quien hace privado el grupo tiene Katphi Net Plus ahora:
+        su ticket y su firma sobre (grupo, instante), para que no se pueda copiar
+        a otro grupo."""
+        if not self.plus:
+            raise PlusRequired(what)
+        ticket = self.plus_ticket(self.key.public)
+        if ticket is None:
+            raise PlusUnverified(what)
+        at = now_ms()
+        return {"k": self.me, "t": ticket, "at": at,
+                "gs": b64(self.key.sign(private_proof_body(gid, at)))}
+
     def _new_state(self, gid: str, base: dict, members: dict, epoch: int, key: bytes,
                    **changes) -> dict:
         st = dict(base)
@@ -754,24 +806,25 @@ class Messenger:
         """public=None: privado con Katphi Net Plus, público sin él."""
         name = name.strip()[:80]
         if not name:
-            raise ValueError("el grupo necesita un nombre")
+            raise ValueError(tr("el grupo necesita un nombre"))
         if public is None:
             public = not self.plus
-        if not public and not self.plus:
-            raise PlusRequired("Crear grupos y canales privados")
         gid = b32(secrets.token_bytes(16))
+        proof = None if public else self._plus_proof(gid, tr("Crear grupos y canales privados"))
         key = secrets.token_bytes(32)
         members = {self.me: {"role": "owner", "x": b64(self.x), "nick": self.nick}}
         base = {"name": name, "about": about[:300], "kind": "channel" if kind == "channel" else "group",
                 "owner": self.me, "settings": {"invite": "admins"}, "v": 0, "public": bool(public)}
+        if proof:
+            base["plus"] = proof
         state = self._new_state(gid, base, members, 1, key)
         self.groups[gid] = {"state": state, "keys": {"1": b64(key)}, "links": {}}
         self._index_group(gid)
         self._save_group(gid)
         conv = self._conv("g:" + gid, create=True, gid=gid)
         self._subscribe_group(gid)
-        self._system(conv, f"Has creado {'el canal' if kind == 'channel' else 'el grupo'} «{name}»"
-                           + (" (público: aparece en el buscador y cualquiera puede unirse)." if public else "."))
+        self._system(conv, tr("Has creado {value} «{name}»", value=tr('el canal') if kind == 'channel' else tr('el grupo'), name=name)
+                           + (tr(" (público: aparece en el buscador y cualquiera puede unirse).") if public else "."))
         if public:
             self.host.spawn(self._announce(gid))
         if member_ids:
@@ -790,9 +843,9 @@ class Messenger:
     def _require_admin(self, gid: str) -> dict:
         g = self.groups.get(gid)
         if g is None:
-            raise ValueError("grupo desconocido")
+            raise ValueError(tr("grupo desconocido"))
         if not is_admin(g["state"], self.me):
-            raise PermissionError("solo los administradores pueden hacerlo")
+            raise PermissionError(tr("solo los administradores pueden hacerlo"))
         return g
 
     async def _broadcast_state(self, gid: str, extra_recipients: List[str] = ()) -> None:
@@ -805,11 +858,11 @@ class Messenger:
     async def group_add(self, gid: str, user_ids: List[str]) -> List[str]:
         g = self.groups.get(gid)
         if g is None:
-            raise ValueError("grupo desconocido")
+            raise ValueError(tr("grupo desconocido"))
         st = g["state"]
         if not is_admin(st, self.me):
             if st.get("settings", {}).get("invite") != "members":
-                raise PermissionError("solo los administradores pueden invitar")
+                raise PermissionError(tr("solo los administradores pueden invitar"))
             # Solo un administrador puede firmar el estado: se le pide que añada
             await self._ask_admins(gid, user_ids)
             return []
@@ -827,14 +880,19 @@ class Messenger:
             added.append(pub)
         if not added:
             if failed:
-                raise ValueError("no se pudo localizar a: " + ", ".join(u[:8] for u in failed))
+                raise ValueError(tr("no se pudo localizar a: ") + ", ".join(u[:8] for u in failed))
             return []
         epoch = st["epoch"]
         key = unb64(g["keys"][str(epoch)])
-        g["state"] = self._new_state(gid, st, members, epoch, key)
+        changes = {}
+        if not private_group_ok(st):
+            # Grupo privado sin prueba de Plus (creado con la 1.2.0): sin ella los
+            # nuevos miembros con clientes oficiales no aceptarían la invitación
+            changes["plus"] = self._plus_proof(gid, tr("Invitar a un grupo privado"))
+        g["state"] = self._new_state(gid, st, members, epoch, key, **changes)
         self._save_group(gid)
         conv = self._conv("g:" + gid)
-        self._system(conv, "Has añadido a " + ", ".join(self.display_name(p) for p in added) + ".")
+        self._system(conv, tr("Has añadido a ") + ", ".join(self.display_name(p) for p in added) + ".")
         await self._broadcast_state(gid)
         for pub in added:
             self.host.spawn(self._send_dm_control(pub, {"k": "ginv", "state": g["state"],
@@ -859,7 +917,7 @@ class Messenger:
         try:
             await self.group_add(gid, users)
         except Exception as e:
-            logger.debug("No se pudo añadir por petición de un miembro: %s", e)
+            logger.debug(tr("No se pudo añadir por petición de un miembro: %s"), e)
 
     async def group_remove(self, gid: str, user_id: str) -> None:
         g = self._require_admin(gid)
@@ -868,9 +926,9 @@ class Messenger:
         if pub not in st["members"]:
             return
         if role_of(st, pub) == "owner":
-            raise PermissionError("no se puede expulsar al propietario")
+            raise PermissionError(tr("no se puede expulsar al propietario"))
         if role_of(st, pub) == "admin" and role_of(st, self.me) != "owner":
-            raise PermissionError("solo el propietario puede expulsar a un administrador")
+            raise PermissionError(tr("solo el propietario puede expulsar a un administrador"))
         changes = {}
         if st.get("public"):
             # En un grupo público el expulsado no puede volver a entrar solo
@@ -897,9 +955,9 @@ class Messenger:
         st = g["state"]
         pub = self.pub_b64(user_id)
         if role not in ("admin", "member") or pub not in st["members"]:
-            raise ValueError("rol no válido")
+            raise ValueError(tr("rol no válido"))
         if role_of(st, self.me) != "owner":
-            raise PermissionError("solo el propietario cambia los administradores")
+            raise PermissionError(tr("solo el propietario cambia los administradores"))
         members = {k: dict(v) for k, v in st["members"].items()}
         members[pub]["role"] = role
         key = unb64(g["keys"][str(st["epoch"])])
@@ -914,9 +972,9 @@ class Messenger:
         changes = {}
         was_public = bool(st.get("public"))
         if public is not None and bool(public) != was_public:
-            if not public and not self.plus:
-                raise PlusRequired("Hacer privado un grupo")
             changes["public"] = bool(public)
+            if not public:
+                changes["plus"] = self._plus_proof(gid, tr("Hacer privado un grupo"))
         if name is not None and name.strip():
             changes["name"] = name.strip()[:80]
         if about is not None:
@@ -956,7 +1014,7 @@ class Messenger:
             admins = [p for p in st["members"] if is_admin(st, p) and p != self.me]
             await asyncio.gather(*(self._send_dm_control(p, {"k": "gleave", "gid": gid})
                                    for p in admins), return_exceptions=True)
-        self._drop_group(gid, "Has salido del grupo.")
+        self._drop_group(gid, tr("Has salido del grupo."))
 
     def _drop_group(self, gid: str, text: str) -> None:
         self._unsubscribe_group(gid)
@@ -977,7 +1035,7 @@ class Messenger:
         g = self.groups.get(gid)
         if g and is_admin(g["state"], self.me) and sender in g["state"]["members"]:
             await self._rotate_without(gid, sender)
-            self._system(self._conv("g:" + gid), f"{self.display_name(sender)} ha salido del grupo.")
+            self._system(self._conv("g:" + gid), tr("{value} ha salido del grupo.", value=self.display_name(sender)))
 
     def _on_group_invite(self, sender: str, body: dict) -> None:
         state = body.get("state")
@@ -990,6 +1048,10 @@ class Messenger:
         if state.get("by") != sender or not state_signature_ok(state) or not is_admin(state, sender):
             return
         if self.me not in state.get("members", {}):
+            return
+        if not private_group_ok(state):
+            logger.info(tr("Invitación de %s a un grupo privado sin prueba de Katphi Net Plus: ignorada"),
+                        short_id(unb64(sender)))
             return
         pending = self.store.get("pending_joins", {})
         accepted = gid in pending or self._contacts().get(sender, {}).get("contact")
@@ -1018,7 +1080,7 @@ class Messenger:
         conv["gid"] = gid
         self._subscribe_group(gid)
         if from_invite:
-            self._system(conv, f"Te han añadido a «{state.get('name', '')}».")
+            self._system(conv, tr("Te han añadido a «{value}».", value=state.get('name', '')))
         else:
             self._save_conv(conv)
         self.emit("group", {"gid": gid})
@@ -1038,8 +1100,13 @@ class Messenger:
             return
         if state.get("owner") != cur.get("owner") and by != cur.get("owner"):
             return
+        if (state.get("public") is False and (cur.get("public") is not False
+                                              or state.get("plus") != cur.get("plus"))
+                and not private_group_ok(state)):
+            logger.info(tr("Grupo %s: paso a privado sin prueba de Katphi Net Plus, ignorado"), gid[:8])
+            return
         if self.me not in state.get("members", {}):
-            self._drop_group(gid, "Te han quitado del grupo.")
+            self._drop_group(gid, tr("Te han quitado del grupo."))
             return
         old_members = set(cur.get("members", {}))
         new_members = set(state.get("members", {}))
@@ -1048,14 +1115,14 @@ class Messenger:
         conv = self._conv("g:" + gid)
         for p in new_members - old_members:
             if p != self.me:
-                self._system(conv, f"{state['members'][p].get('nick') or short_id(unb64(p))} se ha unido.")
+                self._system(conv, tr("{value} se ha unido.", value=state['members'][p].get('nick') or short_id(unb64(p))))
         for p in old_members - new_members:
-            self._system(conv, f"{cur['members'][p].get('nick') or short_id(unb64(p))} ya no está en el grupo.")
+            self._system(conv, tr("{value} ya no está en el grupo.", value=cur['members'][p].get('nick') or short_id(unb64(p))))
 
     def group_info(self, gid: str) -> dict:
         g = self.groups.get(gid)
         if g is None:
-            raise ValueError("grupo desconocido")
+            raise ValueError(tr("grupo desconocido"))
         st = g["state"]
         members = []
         for pub, m in st["members"].items():
@@ -1075,10 +1142,10 @@ class Messenger:
     def _send_group(self, gid: str, body: dict) -> None:
         g = self.groups.get(gid)
         if g is None:
-            raise ValueError("ya no estás en este grupo")
+            raise ValueError(tr("ya no estás en este grupo"))
         st = g["state"]
         if st.get("kind") == "channel" and body.get("k") in ("text", "file") and not is_admin(st, self.me):
-            raise PermissionError("en un canal solo publican los administradores")
+            raise PermissionError(tr("en un canal solo publican los administradores"))
         body = dict(body, gid=gid)
         key = unb64(g["keys"][str(st["epoch"])])
         env = seal_group(gid, key, self.key, body)
@@ -1159,13 +1226,13 @@ class Messenger:
         if gone:
             fields = {"gid": gid, "gone": True}
         else:
-            fields = {"gid": gid, "name": st.get("name", "")[:80] or "Grupo",
+            fields = {"gid": gid, "name": st.get("name", "")[:80] or tr("Grupo"),
                       "about": st.get("about", "")[:300], "kind": st.get("kind", "group"),
                       "members": len(st.get("members", {})), "nick": self.nick[:32]}
         try:
             await self.directory.publish(self.key, fields, self._ann_seq)
         except Exception as e:
-            logger.debug("No se pudo anunciar el grupo: %s", e)
+            logger.debug(tr("No se pudo anunciar el grupo: %s"), e)
 
     async def announce_public_groups(self) -> int:
         n = 0
@@ -1190,7 +1257,7 @@ class Messenger:
             return "g:" + gid
         ann = self.directory.get(gid) if self.directory else None
         if ann is None:
-            raise ValueError("ese grupo ya no está en el directorio (ningún administrador conectado)")
+            raise ValueError(tr("ese grupo ya no está en el directorio (ningún administrador conectado)"))
         pending = self.store.get("pending_joins", {})
         pending[gid] = {"inviter": ann["by"], "ts": now_ms(), "public": True}
         self.store.put("pending_joins", pending)
@@ -1203,10 +1270,10 @@ class Messenger:
     def create_invite_link(self, gid: str) -> str:
         g = self.groups.get(gid)
         if g is None:
-            raise ValueError("grupo desconocido")
+            raise ValueError(tr("grupo desconocido"))
         st = g["state"]
         if not is_admin(st, self.me) and st.get("settings", {}).get("invite") != "members":
-            raise PermissionError("solo los administradores pueden crear enlaces")
+            raise PermissionError(tr("solo los administradores pueden crear enlaces"))
         secret = secrets.token_bytes(16)
         g.setdefault("links", {})[b64(secret)] = {"created": now_ms()}
         self._save_group(gid)

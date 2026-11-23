@@ -1,6 +1,7 @@
 """Mensajería: lista de conversaciones, chat, grupos, contactos y perfil."""
 from __future__ import annotations
 
+from katnet._tr import tr
 from typing import Dict, List, Optional
 
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
@@ -18,8 +19,8 @@ from katnet.ui.style import fmt_size, fmt_time, theme_colors
 
 STATUS_ICON = {"sending": "clock", "pending": "clock", "sent": "check", "delivered": "check-double",
                "read": "check-double"}
-STATUS_TEXT = {"sending": "Enviando", "pending": "Pendiente: se enviará cuando sea posible",
-               "sent": "Enviado (en el buzón del destinatario)", "delivered": "Entregado", "read": "Leído"}
+STATUS_TEXT = {"sending": tr("Enviando"), "pending": tr("Pendiente: se enviará cuando sea posible"),
+               "sent": tr("Enviado (en el buzón del destinatario)"), "delivered": tr("Entregado"), "read": tr("Leído")}
 
 
 def conv_icon(conv: dict) -> str:
@@ -60,7 +61,7 @@ class ConversationItem(QWidget):
 
     def update_conv(self, conv: dict) -> None:
         self.conv = conv
-        title = conv.get("title") or "Conversación"
+        title = conv.get("title") or tr("Conversación")
         self.avatar.set(title, conv.get("user_id") or conv["id"], conv_icon(conv))
         self.avatar.online = bool(conv.get("online"))
         self.avatar.update()
@@ -68,9 +69,9 @@ class ConversationItem(QWidget):
         self.time.setText(fmt_time(conv.get("last_ts")))
         last = conv.get("last", "")
         if conv.get("request"):
-            last = "Solicitud de mensaje"
+            last = tr("Solicitud de mensaje")
         elif conv.get("removed"):
-            last = "Ya no participas"
+            last = tr("Ya no participas")
         metrics = self.last.fontMetrics()
         self.last.setText(metrics.elidedText(last.replace("\n", " "), Qt.ElideRight, 230))
         unread = int(conv.get("unread") or 0)
@@ -107,7 +108,7 @@ class FileCard(QFrame):
         v.addWidget(self.meta)
         v.addWidget(self.progress)
         h.addLayout(v, 1)
-        self.button = IconButton("download", "Descargar a la bóveda", lambda: self.action.emit(self._next))
+        self.button = IconButton("download", tr("Descargar a la bóveda"), lambda: self.action.emit(self._next))
         h.addWidget(self.button)
         self._next = "download"
         self.set_state()
@@ -115,39 +116,39 @@ class FileCard(QFrame):
     def set_state(self, transfer: Optional[dict] = None) -> None:
         size = fmt_size(self.f.get("size", 0))
         if self.outgoing:
-            self.meta.setText(f"{size} · enviado")
+            self.meta.setText(tr("{size} · enviado", size=size))
             self.button.set_icon_name("external")
-            self.button.setToolTip("Abrir")
+            self.button.setToolTip(tr("Abrir"))
             self._next = "open_sent"
             self.button.setVisible(bool(self.f.get("vault_id")))
             self.progress.hide()
             return
         if self.f.get("vault_id"):
-            self.meta.setText(f"{size} · en tu bóveda")
+            self.meta.setText(tr("{size} · en tu bóveda", size=size))
             self.button.set_icon_name("external")
-            self.button.setToolTip("Abrir")
+            self.button.setToolTip(tr("Abrir"))
             self._next = "open"
             self.progress.hide()
         elif transfer and transfer.get("state") in ("queued", "downloading"):
             pct = transfer.get("progress", 0)
-            self.meta.setText(f"{size} · descargando {pct * 100:.0f} % · {fmt_size(transfer.get('speed', 0))}/s")
+            self.meta.setText(tr("{size} · descargando {value:.0f} % · {value2}/s", size=size, value=pct * 100, value2=fmt_size(transfer.get('speed', 0))))
             self.progress.show()
             self.progress.setValue(int(pct * 1000))
             self.button.set_icon_name("pause")
-            self.button.setToolTip("Pausar")
+            self.button.setToolTip(tr("Pausar"))
             self._next = "pause"
         elif transfer and transfer.get("state") in ("paused", "error"):
-            msg = transfer.get("error") or "en pausa"
+            msg = transfer.get("error") or tr("en pausa")
             self.meta.setText(f"{size} · {msg}")
             self.progress.setVisible(transfer.get("progress", 0) > 0)
             self.progress.setValue(int(transfer.get("progress", 0) * 1000))
             self.button.set_icon_name("refresh")
-            self.button.setToolTip("Reanudar")
+            self.button.setToolTip(tr("Reanudar"))
             self._next = "resume"
         else:
             self.meta.setText(size)
             self.button.set_icon_name("download")
-            self.button.setToolTip("Descargar a la bóveda")
+            self.button.setToolTip(tr("Descargar a la bóveda"))
             self._next = "download"
             self.progress.hide()
 
@@ -192,7 +193,7 @@ class MessageWidget(QWidget):
             name.setStyleSheet(f"QWidget {{ color: {c['accent']}; font-weight: 600; font-size: 12px; }}")
             v.addWidget(name)
         if msg.get("deleted"):
-            t = label("Mensaje eliminado", "knMuted")
+            t = label(tr("Mensaje eliminado"), "knMuted")
             t.setStyleSheet("font-style: italic;")
             v.addWidget(t)
         else:
@@ -202,7 +203,7 @@ class MessageWidget(QWidget):
                 qv = QVBoxLayout(q)
                 qv.setContentsMargins(8, 2, 4, 2)
                 qv.setSpacing(0)
-                who = label(quoted.get("nick") or ("Tú" if quoted.get("out") else ""))
+                who = label(quoted.get("nick") or (tr("Tú") if quoted.get("out") else ""))
                 who.setStyleSheet(f"QWidget {{ color: {c['accent']}; font-size: 12px; font-weight: 600; }}")
                 qt = label((quoted.get("text") or (quoted.get("file") or {}).get("name") or "")[:140], "knMuted")
                 qt.setWordWrap(True)
@@ -281,7 +282,7 @@ class Composer(QPlainTextEdit):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("knInput")
-        self.setPlaceholderText("Escribe un mensaje")
+        self.setPlaceholderText(tr("Escribe un mensaje"))
         self.setTabChangesFocus(True)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -330,8 +331,8 @@ class ChatView(QWidget):
         tv.addWidget(self.title)
         tv.addWidget(self.subtitle)
         hh.addLayout(tv, 1)
-        self.info_btn = IconButton("info", "Información", self._info)
-        self.more_btn = IconButton("more", "Más opciones", self._more)
+        self.info_btn = IconButton("info", tr("Información"), self._info)
+        self.more_btn = IconButton("more", tr("Más opciones"), self._more)
         hh.addWidget(self.info_btn)
         hh.addWidget(self.more_btn)
         v.addWidget(header)
@@ -342,10 +343,10 @@ class ChatView(QWidget):
         bh.setContentsMargins(14, 8, 14, 8)
         self.banner_text = label("", wrap=True)
         bh.addWidget(self.banner_text, 1)
-        accept = QPushButton("Aceptar")
+        accept = QPushButton(tr("Aceptar"))
         accept.setProperty("role", "primary")
         accept.clicked.connect(self._accept)
-        block = QPushButton("Bloquear")
+        block = QPushButton(tr("Bloquear"))
         block.clicked.connect(self._block)
         bh.addWidget(accept)
         bh.addWidget(block)
@@ -370,7 +371,7 @@ class ChatView(QWidget):
         rb.addWidget(self.reply_icon)
         self.reply_text = label("", "knMuted")
         rb.addWidget(self.reply_text, 1)
-        rb.addWidget(IconButton("close", "Cancelar", self._cancel_reply))
+        rb.addWidget(IconButton("close", tr("Cancelar"), self._cancel_reply))
         self.reply_bar.hide()
         v.addWidget(self.reply_bar)
 
@@ -379,10 +380,10 @@ class ChatView(QWidget):
         cb = QHBoxLayout(self.composer_box)
         cb.setContentsMargins(10, 8, 10, 8)
         cb.setSpacing(6)
-        self.attach_btn = IconButton("attach", "Adjuntar archivo", self._attach, size=20)
+        self.attach_btn = IconButton("attach", tr("Adjuntar archivo"), self._attach, size=20)
         self.input = Composer()
         self.input.send.connect(self._send)
-        self.send_btn = IconButton("send", "Enviar", self._send, size=20, accent=True)
+        self.send_btn = IconButton("send", tr("Enviar"), self._send, size=20, accent=True)
         cb.addWidget(self.attach_btn, 0, Qt.AlignBottom)
         # Adjuntar necesita el plugin Katphi Files
         self.attach_btn.setVisible(self.bridge.has("files"))
@@ -419,21 +420,21 @@ class ChatView(QWidget):
         self.avatar.update()
         self.title.setText(title)
         if conv["kind"] == "dm":
-            sub = "en línea" if conv.get("online") else "ID " + (conv.get("user_id") or "")[:16] + "…"
+            sub = tr("en línea") if conv.get("online") else "ID " + (conv.get("user_id") or "")[:16] + "…"
         else:
             n = conv.get("members", 0)
-            sub = ("Canal" if conv["kind"] == "channel" else "Grupo") + f" · {n} miembros"
+            sub = (tr("Canal") if conv["kind"] == "channel" else tr("Grupo")) + tr(" · {n} miembros", n=n)
         self.subtitle.setText(sub)
         self.banner.setVisible(bool(conv.get("request")))
         self.banner_text.setText(
-            f"{title} no está en tus contactos. ¿Aceptas sus mensajes?" if conv["kind"] == "dm"
-            else "Te han añadido a este grupo. ¿Quieres quedarte?")
+            tr("{title} no está en tus contactos. ¿Aceptas sus mensajes?", title=title) if conv["kind"] == "dm"
+            else tr("Te han añadido a este grupo. ¿Quieres quedarte?"))
         can_post = not conv.get("removed") and not (
             conv["kind"] == "channel" and conv.get("role") not in ("owner", "admin"))
         self.composer_box.setVisible(can_post)
         self.readonly.setVisible(not can_post)
-        self.readonly.setText("Ya no participas en esta conversación." if conv.get("removed")
-                              else "Solo los administradores pueden publicar en este canal.")
+        self.readonly.setText(tr("Ya no participas en esta conversación.") if conv.get("removed")
+                              else tr("Solo los administradores pueden publicar en este canal."))
         self.info_btn.setVisible(conv["kind"] != "dm" and not conv.get("removed"))
 
     def _loaded(self, msgs: List[dict], conv_id: Optional[str] = None) -> None:
@@ -570,12 +571,12 @@ class ChatView(QWidget):
     def _attach(self) -> None:
         menu = QMenu(self)
         c = theme_colors()
-        menu.addAction(icons.icon("vault", c["text_secondary"]), "Desde la bóveda", self._attach_vault)
-        menu.addAction(icons.icon("folder", c["text_secondary"]), "Desde el disco", self._attach_disk)
+        menu.addAction(icons.icon("vault", c["text_secondary"]), tr("Desde la bóveda"), self._attach_vault)
+        menu.addAction(icons.icon("folder", c["text_secondary"]), tr("Desde el disco"), self._attach_disk)
         menu.exec(self.attach_btn.mapToGlobal(self.attach_btn.rect().topLeft()))
 
     def _attach_disk(self) -> None:
-        paths, _ = QFileDialog.getOpenFileNames(self, "Enviar archivos")
+        paths, _ = QFileDialog.getOpenFileNames(self, tr("Enviar archivos"))
         for p in paths:
             self.bridge.call("send_file", self.conv["id"], None, p, "", on_error=self._err)
 
@@ -589,7 +590,7 @@ class ChatView(QWidget):
         self.reply_to = None if editing else m
         self.editing = m if editing else None
         self.reply_icon.set_icon_name("edit" if editing else "reply", "accent")
-        who = "Editar mensaje" if editing else ("Responder a " + (m.get("nick") or "ti"))
+        who = tr("Editar mensaje") if editing else (tr("Responder a ") + (m.get("nick") or "ti"))
         snippet = (m.get("text") or (m.get("file") or {}).get("name") or "")[:80]
         self.reply_text.setText(f"{who}: {snippet}")
         self.reply_bar.show()
@@ -615,27 +616,27 @@ class ChatView(QWidget):
         ic = lambda n: icons.icon(n, c["text_secondary"])
         menu = QMenu(self)
         if self.composer_box.isVisible():
-            menu.addAction(ic("reply"), "Responder", lambda: self._set_reply(m))
+            menu.addAction(ic("reply"), tr("Responder"), lambda: self._set_reply(m))
         if m.get("text"):
-            menu.addAction(ic("copy"), "Copiar texto",
+            menu.addAction(ic("copy"), tr("Copiar texto"),
                            lambda: QGuiApplication.clipboard().setText(m["text"]))
         if m.get("file"):
             f = m["file"]
             if f.get("vault_id"):
-                menu.addAction(ic("external"), "Abrir", lambda: self.page.file_action(m, "open"))
-                menu.addAction(ic("download"), "Guardar una copia en el disco…",
+                menu.addAction(ic("external"), tr("Abrir"), lambda: self.page.file_action(m, "open"))
+                menu.addAction(ic("download"), tr("Guardar una copia en el disco…"),
                                lambda: self.page.file_action(m, "save"))
             elif not m.get("out"):
-                menu.addAction(ic("download"), "Descargar a la bóveda",
+                menu.addAction(ic("download"), tr("Descargar a la bóveda"),
                                lambda: self.page.file_action(m, "download"))
         if m.get("out") and m.get("text"):
-            menu.addAction(ic("edit"), "Editar", lambda: self._set_reply(m, editing=True))
+            menu.addAction(ic("edit"), tr("Editar"), lambda: self._set_reply(m, editing=True))
         menu.addSeparator()
         can_mod = self.conv.get("role") in ("owner", "admin")
         if m.get("out") or can_mod:
-            menu.addAction(ic("trash"), "Eliminar para todos",
+            menu.addAction(ic("trash"), tr("Eliminar para todos"),
                            lambda: self.bridge.call("delete_message", self.conv["id"], m["id"], True))
-        menu.addAction(ic("trash"), "Eliminar solo para mí",
+        menu.addAction(ic("trash"), tr("Eliminar solo para mí"),
                        lambda: self.bridge.call("delete_message", self.conv["id"], m["id"], False))
         menu.exec(self.list.viewport().mapToGlobal(pos))
 
@@ -643,8 +644,8 @@ class ChatView(QWidget):
         self.bridge.call("accept_request", self.conv["id"])
 
     def _block(self) -> None:
-        if self.conv["kind"] == "dm" and confirm(self, "Bloquear", "No recibirás más mensajes de este "
-                                                 "usuario.", "Bloquear"):
+        if self.conv["kind"] == "dm" and confirm(self, tr("Bloquear"), tr("No recibirás más mensajes de este "
+                                                 "usuario."), tr("Bloquear")):
             self.bridge.call("block_user", self.conv["user_id"], True)
             self.bridge.call("delete_conversation", self.conv["id"])
         elif self.conv["kind"] != "dm":
@@ -662,29 +663,29 @@ class ChatView(QWidget):
         menu = QMenu(self)
         conv = self.conv
         if conv["kind"] == "dm":
-            menu.addAction(ic("copy"), "Copiar ID de usuario",
+            menu.addAction(ic("copy"), tr("Copiar ID de usuario"),
                            lambda: QGuiApplication.clipboard().setText(conv.get("user_id", "")))
             if not conv.get("contact"):
-                menu.addAction(ic("user-plus"), "Añadir a contactos",
+                menu.addAction(ic("user-plus"), tr("Añadir a contactos"),
                                lambda: self.bridge.call("add_contact", conv["user_id"], ""))
-            menu.addAction(ic("shield"), "Bloquear usuario", self._block)
+            menu.addAction(ic("shield"), tr("Bloquear usuario"), self._block)
             menu.addSeparator()
-            menu.addAction(ic("trash"), "Borrar conversación", self._delete_conv)
+            menu.addAction(ic("trash"), tr("Borrar conversación"), self._delete_conv)
         else:
             if not conv.get("removed"):
-                menu.addAction(ic("info"), "Información del grupo", self._info)
-                menu.addAction(ic("leave"), "Salir", self._leave)
+                menu.addAction(ic("info"), tr("Información del grupo"), self._info)
+                menu.addAction(ic("leave"), tr("Salir"), self._leave)
             else:
-                menu.addAction(ic("trash"), "Borrar conversación", self._delete_conv)
+                menu.addAction(ic("trash"), tr("Borrar conversación"), self._delete_conv)
         menu.exec(self.more_btn.mapToGlobal(self.more_btn.rect().bottomLeft()))
 
     def _delete_conv(self) -> None:
-        if confirm(self, "Borrar conversación", "Se borrará el historial de este equipo.", "Borrar"):
+        if confirm(self, tr("Borrar conversación"), tr("Se borrará el historial de este equipo."), tr("Borrar")):
             self.bridge.call("delete_conversation", self.conv["id"], on_error=self._err)
             self.back.emit()
 
     def _leave(self) -> None:
-        if confirm(self, "Salir", "¿Salir de «%s»?" % self.conv.get("title", ""), "Salir"):
+        if confirm(self, tr("Salir"), tr("¿Salir de «%s»?") % self.conv.get("title", ""), tr("Salir")):
             self.bridge.call("group_leave", self.conv["id"][2:], on_error=self._err)
 
 
@@ -694,11 +695,11 @@ class VaultPicker(FormDialog):
     """Elegir archivos de la bóveda para enviarlos."""
 
     def __init__(self, parent, bridge):
-        super().__init__(parent, "Enviar desde la bóveda", "Enviar")
+        super().__init__(parent, tr("Enviar desde la bóveda"), tr("Enviar"))
         self.bridge = bridge
         self.selected: List[str] = []
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Buscar en la bóveda")
+        self.search.setPlaceholderText(tr("Buscar en la bóveda"))
         self.search.textChanged.connect(self._search)
         self.add("", self.search)
         self.list = QListWidget()
@@ -746,14 +747,14 @@ class ContactPicker(QListWidget):
 
 class NewChatDialog(FormDialog):
     def __init__(self, parent, contacts: List[dict]):
-        super().__init__(parent, "Nuevo chat", "Abrir chat")
+        super().__init__(parent, tr("Nuevo chat"), tr("Abrir chat"))
         self.uid = QLineEdit()
-        self.uid.setPlaceholderText("ID de usuario (base32)")
-        self.add("Escribe a alguien por su ID", self.uid)
+        self.uid.setPlaceholderText(tr("ID de usuario (base32)"))
+        self.add(tr("Escribe a alguien por su ID"), self.uid)
         self.alias = QLineEdit()
-        self.alias.setPlaceholderText("Nombre para tus contactos (opcional)")
+        self.alias.setPlaceholderText(tr("Nombre para tus contactos (opcional)"))
         self.add("", self.alias)
-        self.save = QCheckBox("Añadir a mis contactos")
+        self.save = QCheckBox(tr("Añadir a mis contactos"))
         self.save.setChecked(True)
         self.add("", self.save)
         if contacts:
@@ -766,36 +767,36 @@ class NewChatDialog(FormDialog):
                     self.list.addItem(it)
             self.list.itemClicked.connect(lambda it: self.uid.setText(it.data(Qt.UserRole)))
             self.list.itemDoubleClicked.connect(lambda it: (self.uid.setText(it.data(Qt.UserRole)), self.accept()))
-            self.add("O elige un contacto", self.list)
+            self.add(tr("O elige un contacto"), self.list)
 
 
-PUBLIC_HINT = ("Público: aparece en el buscador de Katphi Net y cualquiera puede unirse. "
-               "Los mensajes viajan cifrados, pero no son confidenciales.")
-PRIVATE_HINT = "Privado: solo se entra por invitación o con un enlace."
-PLUS_HINT = ("Los grupos y canales privados necesitan Katphi Net Plus. "
-             "Se contrata en katphi.com, en el panel de tu cuenta (Tu plan).")
+PUBLIC_HINT = (tr("Público: aparece en el buscador de Katphi Net y cualquiera puede unirse. "
+               "Los mensajes viajan cifrados, pero no son confidenciales."))
+PRIVATE_HINT = tr("Privado: solo se entra por invitación o con un enlace.")
+PLUS_HINT = (tr("Los grupos y canales privados necesitan Katphi Net Plus. "
+             "Se contrata en katphi.com, en el panel de tu cuenta (Tu plan)."))
 
 
 class NewGroupDialog(FormDialog):
     def __init__(self, parent, contacts: List[dict], channel: bool = False, plus: bool = False):
-        super().__init__(parent, "Nuevo canal" if channel else "Nuevo grupo", "Crear")
+        super().__init__(parent, tr("Nuevo canal") if channel else tr("Nuevo grupo"), tr("Crear"))
         self.name = QLineEdit()
         self.name.setMaxLength(80)
-        self.add("Nombre", self.name)
+        self.add(tr("Nombre"), self.name)
         self.about = QLineEdit()
         self.about.setMaxLength(300)
-        self.add("Descripción (opcional)", self.about)
-        self.kind_group = QRadioButton("Grupo: todos pueden escribir")
-        self.kind_channel = QRadioButton("Canal: solo los administradores publican")
+        self.add(tr("Descripción (opcional)"), self.about)
+        self.kind_group = QRadioButton(tr("Grupo: todos pueden escribir"))
+        self.kind_channel = QRadioButton(tr("Canal: solo los administradores publican"))
         (self.kind_channel if channel else self.kind_group).setChecked(True)
         box = QWidget()
         bv = QVBoxLayout(box)
         bv.setContentsMargins(0, 0, 0, 0)
         bv.addWidget(self.kind_group)
         bv.addWidget(self.kind_channel)
-        self.add("Tipo", box)
-        self.vis_public = QRadioButton("Público")
-        self.vis_private = QRadioButton("Privado")
+        self.add(tr("Tipo"), box)
+        self.vis_public = QRadioButton(tr("Público"))
+        self.vis_private = QRadioButton(tr("Privado"))
         (self.vis_private if plus else self.vis_public).setChecked(True)
         self.vis_private.setEnabled(plus)
         if not plus:
@@ -807,13 +808,13 @@ class NewGroupDialog(FormDialog):
         vv.addWidget(self.vis_private)
         self.vis_hint = label("", "knMuted", wrap=True)
         vv.addWidget(self.vis_hint)
-        self.add("Visibilidad", vis)
+        self.add(tr("Visibilidad"), vis)
         self.vis_public.toggled.connect(lambda _c: self._vis_hint(plus))
         self._vis_hint(plus)
         self.picker = ContactPicker(contacts)
-        self.add("Miembros", self.picker)
+        self.add(tr("Miembros"), self.picker)
         self.extra = QLineEdit()
-        self.extra.setPlaceholderText("Otros IDs separados por comas (opcional)")
+        self.extra.setPlaceholderText(tr("Otros IDs separados por comas (opcional)"))
         self.add("", self.extra)
 
     def _vis_hint(self, plus: bool) -> None:
@@ -830,34 +831,34 @@ class NewGroupDialog(FormDialog):
 
 class GroupInfoDialog(FormDialog):
     ROLE_ICON = {"owner": "crown", "admin": "shield", "member": "user"}
-    ROLE_TEXT = {"owner": "Propietario", "admin": "Administrador", "member": "Miembro"}
+    ROLE_TEXT = {"owner": tr("Propietario"), "admin": tr("Administrador"), "member": tr("Miembro")}
 
     def __init__(self, parent, bridge, gid: str):
-        super().__init__(parent, "Información", "Guardar")
+        super().__init__(parent, tr("Información"), tr("Guardar"))
         self.bridge = bridge
         self.gid = gid
         self.info: dict = {}
         self.name = QLineEdit()
-        self.add("Nombre", self.name)
+        self.add(tr("Nombre"), self.name)
         self.about = QLineEdit()
-        self.add("Descripción", self.about)
-        self.invite = QCheckBox("Los miembros también pueden invitar")
+        self.add(tr("Descripción"), self.about)
+        self.invite = QCheckBox(tr("Los miembros también pueden invitar"))
         self.add("", self.invite)
-        self.public = QCheckBox("Público (aparece en el buscador y cualquiera puede unirse)")
+        self.public = QCheckBox(tr("Público (aparece en el buscador y cualquiera puede unirse)"))
         self.add("", self.public)
         self.members = QListWidget()
         self.members.setMinimumHeight(220)
         self.members.setContextMenuPolicy(Qt.CustomContextMenu)
         self.members.customContextMenuRequested.connect(self._member_menu)
-        self.add("Miembros", self.members)
+        self.add(tr("Miembros"), self.members)
         row = QWidget()
         rh = QHBoxLayout(row)
         rh.setContentsMargins(0, 0, 0, 0)
-        self.add_btn = QPushButton("Añadir miembros")
+        self.add_btn = QPushButton(tr("Añadir miembros"))
         self.add_btn.clicked.connect(self._add_members)
-        self.link_btn = QPushButton("Copiar enlace de invitación")
+        self.link_btn = QPushButton(tr("Copiar enlace de invitación"))
         self.link_btn.clicked.connect(self._link)
-        self.revoke_btn = QPushButton("Anular enlaces")
+        self.revoke_btn = QPushButton(tr("Anular enlaces"))
         self.revoke_btn.clicked.connect(lambda: self.bridge.call("revoke_invite_links", self.gid))
         rh.addWidget(self.add_btn)
         rh.addWidget(self.link_btn)
@@ -870,7 +871,7 @@ class GroupInfoDialog(FormDialog):
     def _fill(self, info: dict) -> None:
         self.info = info
         admin = info["my_role"] in ("owner", "admin")
-        self.setWindowTitle(("Canal" if info["kind"] == "channel" else "Grupo") + " · " + info["name"])
+        self.setWindowTitle((tr("Canal") if info["kind"] == "channel" else tr("Grupo")) + " · " + info["name"])
         self.name.setText(info["name"])
         self.about.setText(info.get("about", ""))
         self.invite.setChecked(info.get("invite") == "members")
@@ -889,7 +890,7 @@ class GroupInfoDialog(FormDialog):
         c = theme_colors()
         self.members.clear()
         for m in info["members"]:
-            text = m["name"] + ("  (tú)" if m["me"] else "") + "  ·  " + self.ROLE_TEXT[m["role"]]
+            text = m["name"] + (tr("  (tú)") if m["me"] else "") + "  ·  " + self.ROLE_TEXT[m["role"]]
             it = QListWidgetItem(icons.icon(self.ROLE_ICON[m["role"]],
                                             c["accent"] if m["role"] != "member" else c["text_secondary"]),
                                  text)
@@ -903,21 +904,21 @@ class GroupInfoDialog(FormDialog):
         m = it.data(Qt.UserRole)
         me = self.info.get("my_role")
         menu = QMenu(self)
-        menu.addAction("Copiar ID", lambda: QGuiApplication.clipboard().setText(m["user_id"]))
+        menu.addAction(tr("Copiar ID"), lambda: QGuiApplication.clipboard().setText(m["user_id"]))
         if not m["me"]:
-            menu.addAction("Escribirle", lambda: (self.parent().page.open_dm(m["user_id"]), self.reject()))
+            menu.addAction(tr("Escribirle"), lambda: (self.parent().page.open_dm(m["user_id"]), self.reject()))
         if me == "owner" and not m["me"]:
             if m["role"] == "member":
-                menu.addAction("Hacer administrador", lambda: self._do("group_set_role", m["user_id"], "admin"))
+                menu.addAction(tr("Hacer administrador"), lambda: self._do("group_set_role", m["user_id"], "admin"))
             elif m["role"] == "admin":
-                menu.addAction("Quitar administrador", lambda: self._do("group_set_role", m["user_id"], "member"))
+                menu.addAction(tr("Quitar administrador"), lambda: self._do("group_set_role", m["user_id"], "member"))
         if me in ("owner", "admin") and not m["me"] and m["role"] != "owner" and \
                 not (m["role"] == "admin" and me != "owner"):
-            menu.addAction("Expulsar del grupo", lambda: self._do("group_remove", m["user_id"]))
+            menu.addAction(tr("Expulsar del grupo"), lambda: self._do("group_remove", m["user_id"]))
         menu.exec(self.members.mapToGlobal(pos))
 
     def _do(self, method: str, *args) -> None:
-        self.status.setText("Aplicando cambios…")
+        self.status.setText(tr("Aplicando cambios…"))
         self.bridge.call(method, self.gid, *args, on_done=lambda _r: self._refresh(),
                          on_error=lambda e: self.status.setText(str(e)))
 
@@ -930,11 +931,11 @@ class GroupInfoDialog(FormDialog):
 
     def _pick_members(self, contacts: List[dict]) -> None:
         present = {m["user_id"] for m in self.info.get("members", [])}
-        dlg = FormDialog(self, "Añadir miembros", "Añadir")
+        dlg = FormDialog(self, tr("Añadir miembros"), tr("Añadir"))
         picker = ContactPicker([c for c in contacts if c["user_id"] not in present])
-        dlg.add("Contactos", picker)
+        dlg.add(tr("Contactos"), picker)
         extra = QLineEdit()
-        extra.setPlaceholderText("Otros IDs separados por comas")
+        extra.setPlaceholderText(tr("Otros IDs separados por comas"))
         dlg.add("", extra)
         if dlg.exec():
             ids = picker.checked() + [x.strip() for x in extra.text().split(",") if x.strip()]
@@ -944,8 +945,8 @@ class GroupInfoDialog(FormDialog):
     def _link(self) -> None:
         def done(code):
             QGuiApplication.clipboard().setText(code)
-            self.status.setText("Enlace copiado. Quien lo use entrará en el grupo cuando un "
-                                "administrador esté conectado.")
+            self.status.setText(tr("Enlace copiado. Quien lo use entrará en el grupo cuando un "
+                                "administrador esté conectado."))
         self.bridge.call("invite_link", self.gid, on_done=done, on_error=lambda e: self.status.setText(str(e)))
 
     def accept(self) -> None:
@@ -958,7 +959,7 @@ class GroupInfoDialog(FormDialog):
 
 class ContactsDialog(FormDialog):
     def __init__(self, parent, bridge, page):
-        super().__init__(parent, "Contactos", "Cerrar")
+        super().__init__(parent, tr("Contactos"), tr("Cerrar"))
         self.bridge = bridge
         self.page = page
         self.list = QListWidget()
@@ -967,7 +968,7 @@ class ContactsDialog(FormDialog):
         self.list.customContextMenuRequested.connect(self._menu)
         self.list.itemDoubleClicked.connect(lambda it: self._write(it.data(Qt.UserRole)))
         self.add("", self.list)
-        add = QPushButton("Añadir contacto")
+        add = QPushButton(tr("Añadir contacto"))
         add.clicked.connect(self._add)
         self.body.addWidget(add)
         self._refresh()
@@ -981,7 +982,7 @@ class ContactsDialog(FormDialog):
         for ct in contacts:
             name = ct.get("alias") or ct.get("nick") or ct["user_id"][:12]
             if ct.get("blocked"):
-                name += "  ·  bloqueado"
+                name += tr("  ·  bloqueado")
             it = QListWidgetItem(icons.icon("shield" if ct.get("blocked") else "user",
                                             c["success"] if ct.get("online") else c["text_secondary"]), name)
             it.setToolTip(ct["user_id"])
@@ -998,18 +999,18 @@ class ContactsDialog(FormDialog):
             return
         ct = it.data(Qt.UserRole)
         menu = QMenu(self)
-        menu.addAction("Escribir", lambda: self._write(ct))
-        menu.addAction("Copiar ID", lambda: QGuiApplication.clipboard().setText(ct["user_id"]))
-        menu.addAction("Cambiar nombre", lambda: self._rename(ct))
+        menu.addAction(tr("Escribir"), lambda: self._write(ct))
+        menu.addAction(tr("Copiar ID"), lambda: QGuiApplication.clipboard().setText(ct["user_id"]))
+        menu.addAction(tr("Cambiar nombre"), lambda: self._rename(ct))
         if ct.get("blocked"):
-            menu.addAction("Desbloquear", lambda: self._call("block_user", ct["user_id"], False))
+            menu.addAction(tr("Desbloquear"), lambda: self._call("block_user", ct["user_id"], False))
         else:
-            menu.addAction("Bloquear", lambda: self._call("block_user", ct["user_id"], True))
-        menu.addAction("Quitar de contactos", lambda: self._call("remove_contact", ct["user_id"]))
+            menu.addAction(tr("Bloquear"), lambda: self._call("block_user", ct["user_id"], True))
+        menu.addAction(tr("Quitar de contactos"), lambda: self._call("remove_contact", ct["user_id"]))
         menu.exec(self.list.mapToGlobal(pos))
 
     def _rename(self, ct: dict) -> None:
-        name = ask_text(self, "Cambiar nombre", "Nombre del contacto", ct.get("alias") or ct.get("nick", ""))
+        name = ask_text(self, tr("Cambiar nombre"), tr("Nombre del contacto"), ct.get("alias") or ct.get("nick", ""))
         if name:
             self._call("add_contact", ct["user_id"], name)
 
@@ -1018,28 +1019,28 @@ class ContactsDialog(FormDialog):
                          on_error=lambda e: error(self, e))
 
     def _add(self) -> None:
-        dlg = FormDialog(self, "Añadir contacto", "Añadir")
-        uid = dlg.add("ID de usuario", QLineEdit())
-        alias = dlg.add("Nombre (opcional)", QLineEdit())
+        dlg = FormDialog(self, tr("Añadir contacto"), tr("Añadir"))
+        uid = dlg.add(tr("ID de usuario"), QLineEdit())
+        alias = dlg.add(tr("Nombre (opcional)"), QLineEdit())
         if dlg.exec() and uid.text().strip():
             self._call("add_contact", uid.text().strip(), alias.text().strip())
 
 
 class ProfileDialog(FormDialog):
     def __init__(self, parent, bridge, profile: dict):
-        super().__init__(parent, "Tu perfil", "Guardar")
+        super().__init__(parent, tr("Tu perfil"), tr("Guardar"))
         self.bridge = bridge
         self.nick = QLineEdit(profile.get("nick", ""))
         self.nick.setMaxLength(32)
-        self.add("Apodo (lo ven las personas con las que hablas)", self.nick)
+        self.add(tr("Apodo (lo ven las personas con las que hablas)"), self.nick)
         uid = QLineEdit(profile.get("user_id", ""))
         uid.setReadOnly(True)
-        self.add("Tu ID de usuario: compártelo para que te añadan", uid)
-        copy = QPushButton("Copiar ID")
+        self.add(tr("Tu ID de usuario: compártelo para que te añadan"), uid)
+        copy = QPushButton(tr("Copiar ID"))
         copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(profile.get("user_id", "")))
         self.body.addWidget(copy)
-        self.body.addWidget(label("Tu ID no revela tu IP: todo viaja por Tor y cifrado de extremo a "
-                                  "extremo.", "knMuted", wrap=True))
+        self.body.addWidget(label(tr("Tu ID no revela tu IP: todo viaja por Tor y cifrado de extremo a "
+                                  "extremo."), "knMuted", wrap=True))
 
     def accept(self) -> None:
         self.bridge.call("set_nickname", self.nick.text().strip())
@@ -1072,12 +1073,12 @@ class MessagesPage(QWidget):
         th = QHBoxLayout(top)
         th.setContentsMargins(12, 8, 8, 8)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Buscar")
+        self.search.setPlaceholderText(tr("Buscar"))
         self.search.textChanged.connect(self._filter)
         th.addWidget(self.search, 1)
-        th.addWidget(IconButton("user", "Tu perfil e ID", self._profile))
-        th.addWidget(IconButton("users", "Contactos", self._contacts))
-        self.new_btn = IconButton("plus", "Nuevo", self._new_menu, accent=True)
+        th.addWidget(IconButton("user", tr("Tu perfil e ID"), self._profile))
+        th.addWidget(IconButton("users", tr("Contactos"), self._contacts))
+        self.new_btn = IconButton("plus", tr("Nuevo"), self._new_menu, accent=True)
         th.addWidget(self.new_btn)
         sv.addWidget(top)
         self.list = QListWidget()
@@ -1088,10 +1089,10 @@ class MessagesPage(QWidget):
         self.split.addWidget(side)
 
         self.stack = QStackedWidget()
-        self.empty = EmptyState("chat", "Tus conversaciones",
-                                "Escribe a alguien por su ID de usuario o crea un grupo. "
-                                "Todo va cifrado de extremo a extremo y por Tor.")
-        b = QPushButton("Nuevo chat")
+        self.empty = EmptyState("chat", tr("Tus conversaciones"),
+                                tr("Escribe a alguien por su ID de usuario o crea un grupo. "
+                                "Todo va cifrado de extremo a extremo y por Tor."))
+        b = QPushButton(tr("Nuevo chat"))
         b.setProperty("role", "primary")
         b.clicked.connect(self._new_chat)
         self.empty.actions.addWidget(b)
@@ -1223,7 +1224,7 @@ class MessagesPage(QWidget):
         conv = msg.get("conv")
         if action == "download":
             if not self.bridge.has("files"):
-                info(self, "Para descargar archivos instala el plugin Katphi Files.")
+                info(self, tr("Para descargar archivos instala el plugin Katphi Files."))
                 return
             self.bridge.call("download_file", conv, msg["id"], on_error=lambda e: error(self, e))
         elif action in ("open", "open_sent") and f.get("vault_id"):
@@ -1231,7 +1232,7 @@ class MessagesPage(QWidget):
                              on_done=lambda p: QDesktopServices.openUrl(QUrl.fromLocalFile(p)),
                              on_error=lambda e: error(self, e))
         elif action == "save" and f.get("vault_id"):
-            path, _ = QFileDialog.getSaveFileName(self, "Guardar una copia", f.get("name", ""))
+            path, _ = QFileDialog.getSaveFileName(self, tr("Guardar una copia"), f.get("name", ""))
             if path:
                 self.bridge.call("vault_export", f["vault_id"], path, on_error=lambda e: error(self, e))
         elif action == "pause":
@@ -1245,11 +1246,11 @@ class MessagesPage(QWidget):
         c = theme_colors()
         ic = lambda n: icons.icon(n, c["text_secondary"])
         menu = QMenu(self)
-        menu.addAction(ic("chat"), "Nuevo chat", self._new_chat)
-        menu.addAction(ic("users"), "Nuevo grupo", lambda: self._new_group(False))
-        menu.addAction(ic("megaphone"), "Nuevo canal", lambda: self._new_group(True))
+        menu.addAction(ic("chat"), tr("Nuevo chat"), self._new_chat)
+        menu.addAction(ic("users"), tr("Nuevo grupo"), lambda: self._new_group(False))
+        menu.addAction(ic("megaphone"), tr("Nuevo canal"), lambda: self._new_group(True))
         menu.addSeparator()
-        menu.addAction(ic("link"), "Unirse con un enlace", self._join)
+        menu.addAction(ic("link"), tr("Unirse con un enlace"), self._join)
         menu.exec(self.new_btn.mapToGlobal(self.new_btn.rect().bottomLeft()))
 
     def _new_chat(self) -> None:
@@ -1282,10 +1283,10 @@ class MessagesPage(QWidget):
                          on_error=lambda e: error(self, e))
 
     def _join(self) -> None:
-        code = ask_text(self, "Unirse con un enlace", "Pega el enlace de invitación (kn-g-…)")
+        code = ask_text(self, tr("Unirse con un enlace"), tr("Pega el enlace de invitación (kn-g-…)"))
         if code:
             self.bridge.call("join_link", code, on_done=lambda _c: info(
-                self, "Solicitud enviada. Entrarás en cuanto un administrador del grupo esté conectado."),
+                self, tr("Solicitud enviada. Entrarás en cuanto un administrador del grupo esté conectado.")),
                 on_error=lambda e: error(self, e))
 
     def _contacts(self) -> None:

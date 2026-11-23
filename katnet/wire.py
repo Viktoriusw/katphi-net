@@ -11,6 +11,7 @@ Los campos binarios de la cabecera van en base64url (identity.b64).
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import json
 import struct
 from typing import Any, Dict, Tuple
@@ -26,22 +27,22 @@ class ProtocolError(Exception):
 def encode(header: Dict[str, Any], payload: bytes = b"") -> bytes:
     raw = json.dumps(header, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     if len(raw) > MAX_HEADER:
-        raise ProtocolError("cabecera demasiado grande")
+        raise ProtocolError(tr("cabecera demasiado grande"))
     return _U32.pack(len(raw)) + raw + payload
 
 
 def decode(data: bytes) -> Tuple[Dict[str, Any], bytes]:
     if len(data) < 4:
-        raise ProtocolError("mensaje truncado")
+        raise ProtocolError(tr("mensaje truncado"))
     (hlen,) = _U32.unpack_from(data)
     if hlen > MAX_HEADER or 4 + hlen > len(data):
-        raise ProtocolError("cabecera no válida")
+        raise ProtocolError(tr("cabecera no válida"))
     try:
         header = json.loads(data[4:4 + hlen].decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as e:
-        raise ProtocolError(f"cabecera no válida: {e}") from None
+        raise ProtocolError(tr("cabecera no válida: {e}", e=e)) from None
     if not isinstance(header, dict) or not isinstance(header.get("t"), str):
-        raise ProtocolError("mensaje sin tipo")
+        raise ProtocolError(tr("mensaje sin tipo"))
     return header, bytes(data[4 + hlen:])
 
 

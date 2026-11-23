@@ -54,13 +54,14 @@ if PLUGIN_DIR in sys.path:          # katnet_tv va dentro del plugin
 sys.path.insert(0, PLUGIN_DIR)
 
 from katnet.ui.plugin_support import KatnetPlugin  # noqa: E402
+from katnet._tr import tr  # noqa: E402  (después de elegir el núcleo katnet)
 from katnet.ui.runtime import PageSpec, RailSpec, SectionSpec  # noqa: E402,F401
 
 logger = logging.getLogger(__name__)
 if _katnet_version(os.path.dirname(os.path.dirname(os.path.abspath(sys.modules["katnet"].__file__)))) \
         < _katnet_version(PLUGIN_DIR):
-    logger.warning("Katphi Net: hay un núcleo katnet más antiguo cargado (%s); actualiza todos "
-                   "los plugins de Katphi Net", sys.modules["katnet"].__file__)
+    logger.warning(tr("Katphi Net: hay un núcleo katnet más antiguo cargado (%s); actualiza todos "
+                   "los plugins de Katphi Net"), sys.modules["katnet"].__file__)
 
 PLUGIN_ID = "katphi_tv"
 PLUGIN_VERSION = "1.2.0"
@@ -70,8 +71,8 @@ class KatphiTVPlugin(KatnetPlugin):
     PLUGIN_ID = PLUGIN_ID
     NAME = "Katphi TV"
     VERSION = PLUGIN_VERSION
-    DESCRIPTION = "TV en directo P2P sobre Tor: emite desde OBS y mira salas sin servidor central."
-    TOOLTIP = "Katphi TV: salas en directo"
+    DESCRIPTION = tr("TV en directo P2P sobre Tor: emite desde OBS y mira salas sin servidor central.")
+    TOOLTIP = tr("Katphi TV: salas en directo")
     ICON_PATH = os.path.join(PLUGIN_DIR, "assets", "tv.svg")
     ICON = "assets/tv.svg"
     TAGS = ["streaming", "p2p", "obs", "live", "tor"]
@@ -92,7 +93,7 @@ class KatphiTVPlugin(KatnetPlugin):
         def tv_page(bridge, win):
             from katnet_tv.ui.panel import KatphiTVPanel
             return KatphiTVPanel(bridge, self.open_player, sections=("rooms", "broadcast"))
-        return [PageSpec("tv", "tv", "TV en directo", tv_page, 10)]
+        return [PageSpec("tv", "tv", tr("TV en directo"), tv_page, 10)]
 
     def sections(self):
         from katnet_tv.ui.settings import TVBroadcastSection, TVContentSection

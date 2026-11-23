@@ -8,6 +8,7 @@ Piezas de Katphi Chat para la ventana común de Katphi Net:
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 from typing import Callable
 
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QPushButton, QSpinBox, QStackedWidget
@@ -62,7 +63,7 @@ class VaultGate(QStackedWidget):
 
 class VaultLockButton(IconButton):
     def __init__(self, bridge, parent=None):
-        super().__init__("lock", "Bloquear la bóveda", lambda: bridge.call("vault_lock"), size=20)
+        super().__init__("lock", tr("Bloquear la bóveda"), lambda: bridge.call("vault_lock"), size=20)
         self.setFixedSize(44, 44)
         self.setVisible(False)
         bridge.net_event.connect(lambda ev, data: ev == "vault" and self.setVisible(bool(data.get("unlocked"))))
@@ -72,25 +73,25 @@ class VaultLockButton(IconButton):
 
 class VaultSection(SettingsSection):
     def __init__(self, bridge, parent=None):
-        super().__init__(bridge, "Bóveda y mensajes", parent)
+        super().__init__(bridge, tr("Bóveda y mensajes"), parent)
         f = self.form
         self.path = muted("")
-        f.addRow("Ubicación", self.path)
+        f.addRow(tr("Ubicación"), self.path)
         self.size = QSpinBox()
         self.size.setRange(1, 100000)
-        self.size.setSuffix(" GB")
-        resize = QPushButton("Aplicar tamaño")
+        self.size.setSuffix(tr(" GB"))
+        resize = QPushButton(tr("Aplicar tamaño"))
         resize.clicked.connect(self._apply_size)
         rs = QHBoxLayout()
         rs.addWidget(self.size, 1)
         rs.addWidget(resize)
-        f.addRow("Tamaño máximo", rs)
+        f.addRow(tr("Tamaño máximo"), rs)
         self.autolock = QSpinBox()
         self.autolock.setRange(0, 1440)
-        self.autolock.setSuffix(" min")
-        self.autolock.setSpecialValueText("Nunca")
-        f.addRow("Bloquear tras", self.autolock)
-        chpw = QPushButton("Cambiar contraseña de la bóveda")
+        self.autolock.setSuffix(tr(" min"))
+        self.autolock.setSpecialValueText(tr("Nunca"))
+        f.addRow(tr("Bloquear tras"), self.autolock)
+        chpw = QPushButton(tr("Cambiar contraseña de la bóveda"))
         chpw.clicked.connect(self._change_passphrase)
         f.addRow("", chpw)
         self.msg = muted("")
@@ -108,29 +109,29 @@ class VaultSection(SettingsSection):
         if info.get("quota"):
             self.size.setValue(max(1, round(info["quota"] / 1024 ** 3)))
         if info.get("unlocked"):
-            self.msg.setText(f"En uso: {fmt_size(info.get('used', 0))} de {fmt_size(info['quota'])}")
+            self.msg.setText(tr("En uso: {value} de {value2}", value=fmt_size(info.get('used', 0)), value2=fmt_size(info['quota'])))
         else:
-            self.msg.setText("La bóveda está bloqueada." if info.get("exists")
-                             else "Aún no has creado la bóveda (página Mensajes o Bóveda).")
+            self.msg.setText(tr("La bóveda está bloqueada.") if info.get("exists")
+                             else tr("Aún no has creado la bóveda (página Mensajes o Bóveda)."))
 
     def _apply_size(self) -> None:
         self.bridge.call("vault_set_quota", self.size.value() * 1024, on_done=self._fill_vault,
                          on_error=lambda e: self.msg.setText(str(e)))
 
     def _change_passphrase(self) -> None:
-        dlg = FormDialog(self, "Cambiar contraseña", "Cambiar")
-        old = dlg.add("Contraseña actual", QLineEdit())
-        new = dlg.add("Contraseña nueva", QLineEdit())
-        rep = dlg.add("Repite la contraseña nueva", QLineEdit())
+        dlg = FormDialog(self, tr("Cambiar contraseña"), tr("Cambiar"))
+        old = dlg.add(tr("Contraseña actual"), QLineEdit())
+        new = dlg.add(tr("Contraseña nueva"), QLineEdit())
+        rep = dlg.add(tr("Repite la contraseña nueva"), QLineEdit())
         for w in (old, new, rep):
             w.setEchoMode(QLineEdit.Password)
         if not dlg.exec():
             return
         if new.text() != rep.text():
-            self.msg.setText("Las contraseñas nuevas no coinciden.")
+            self.msg.setText(tr("Las contraseñas nuevas no coinciden."))
             return
         self.bridge.call("vault_change_passphrase", old.text(), new.text(),
-                         on_done=lambda _r: self.msg.setText("Contraseña cambiada."),
+                         on_done=lambda _r: self.msg.setText(tr("Contraseña cambiada.")),
                          on_error=lambda e: self.msg.setText(str(e)))
 
 
@@ -142,11 +143,11 @@ def send_files_to_chat(win, bridge, fids) -> None:
     from katnet.ui.common import info
 
     if not bridge.has("files"):
-        info(win, "Para enviar archivos instala el plugin Katphi Files.")
+        info(win, tr("Para enviar archivos instala el plugin Katphi Files."))
         return
 
     def pick(convs):
-        dlg = FormDialog(win, "Enviar a", "Enviar")
+        dlg = FormDialog(win, tr("Enviar a"), tr("Enviar"))
         lst = QListWidget()
         for cv in convs:
             if cv.get("removed"):
@@ -154,7 +155,7 @@ def send_files_to_chat(win, bridge, fids) -> None:
             it = QListWidgetItem(cv.get("title", ""))
             it.setData(Qt.UserRole, cv["id"])
             lst.addItem(it)
-        dlg.add("Conversación", lst)
+        dlg.add(tr("Conversación"), lst)
         if dlg.exec() and lst.currentItem():
             cid = lst.currentItem().data(Qt.UserRole)
             for fid in fids:

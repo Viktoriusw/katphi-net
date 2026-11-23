@@ -14,6 +14,7 @@ si cambian los códecs o la resolución: hace falta un init nuevo.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import logging
 from dataclasses import dataclass, field
 from typing import Callable, List, Optional
@@ -135,7 +136,7 @@ class Segmenter(PublishSink):
         last = self._last_dts[s.kind]
         if last is not None and s.dts < last:
             # Marcha atrás (reconexión de OBS): se trata como un flujo nuevo
-            logger.info("Marcas de tiempo hacia atrás en %s; se reinicia el flujo", s.kind)
+            logger.info(tr("Marcas de tiempo hacia atrás en %s; se reinicia el flujo"), s.kind)
             self.flush()
             self.base = s.dts + self.base - (self._piece_end_dts() + 40)
             s.dts = self._piece_end_dts() + 40

@@ -10,6 +10,7 @@ Sin ffmpeg, solo hay calidad original (o la que configure el emisor en OBS).
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import asyncio
 import logging
 import shutil
@@ -39,7 +40,7 @@ class FlvReader:
             if len(self.buf) < 13:
                 return
             if self.buf[:3] != b"FLV":
-                raise ValueError("no es FLV")
+                raise ValueError(tr("no es FLV"))
             offset = struct.unpack(">I", self.buf[5:9])[0]
             del self.buf[:offset + 4]
             self.header_done = True
@@ -98,11 +99,11 @@ class Transcoder:
                 *args, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE)
         except Exception as e:
-            logger.warning("No se pudo arrancar ffmpeg: %s", e)
+            logger.warning(tr("No se pudo arrancar ffmpeg: %s"), e)
             return False
         self._reader_task = asyncio.ensure_future(self._read())
         self._writer_task = asyncio.ensure_future(self._write())
-        logger.info("Transcodificación a %sp activa", self.height)
+        logger.info(tr("Transcodificación a %sp activa"), self.height)
         return True
 
     def feed(self, data: bytes) -> None:
@@ -112,7 +113,7 @@ class Transcoder:
         try:
             self._queue.put_nowait(data)
         except asyncio.QueueFull:
-            logger.warning("ffmpeg no da abasto; se detiene la calidad baja")
+            logger.warning(tr("ffmpeg no da abasto; se detiene la calidad baja"))
             self.failed = True
             asyncio.ensure_future(self.stop())
 
@@ -143,7 +144,7 @@ class Transcoder:
         except asyncio.CancelledError:
             return
         except Exception as e:
-            logger.warning("Calidad baja detenida: %s", e)
+            logger.warning(tr("Calidad baja detenida: %s"), e)
         err = b""
         try:
             err = await asyncio.wait_for(self.proc.stderr.read(2000), 1)

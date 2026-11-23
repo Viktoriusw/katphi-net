@@ -1,6 +1,7 @@
 """Bóveda: explorador de archivos cifrados."""
 from __future__ import annotations
 
+from katnet._tr import tr
 from typing import List, Optional
 
 from PySide6.QtCore import QSize, Qt, QUrl
@@ -30,23 +31,23 @@ class VaultPage(QWidget):
         header.setObjectName("knHeader")
         hh = QHBoxLayout(header)
         hh.setContentsMargins(14, 8, 10, 8)
-        self.up_btn = IconButton("back", "Carpeta superior", self._up)
+        self.up_btn = IconButton("back", tr("Carpeta superior"), self._up)
         hh.addWidget(self.up_btn)
         self.crumbs = QHBoxLayout()
         self.crumbs.setSpacing(2)
         hh.addLayout(self.crumbs, 1)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Buscar en la bóveda")
+        self.search.setPlaceholderText(tr("Buscar en la bóveda"))
         self.search.setFixedWidth(220)
         self.search.textChanged.connect(self._search)
         hh.addWidget(self.search)
-        hh.addWidget(IconButton("folder-plus", "Nueva carpeta", self._mkdir))
-        hh.addWidget(IconButton("upload", "Añadir archivos", self._import, accent=True))
+        hh.addWidget(IconButton("folder-plus", tr("Nueva carpeta"), self._mkdir))
+        hh.addWidget(IconButton("upload", tr("Añadir archivos"), self._import, accent=True))
         v.addWidget(header)
 
         self.table = QTableWidget(0, 4)
         self.table.setObjectName("knTable")
-        self.table.setHorizontalHeaderLabels(["Nombre", "Tamaño", "Modificado", "Origen"])
+        self.table.setHorizontalHeaderLabels([tr("Nombre"), tr("Tamaño"), tr("Modificado"), tr("Origen")])
         self.table.verticalHeader().setVisible(False)
         self.table.setShowGrid(False)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -60,9 +61,9 @@ class VaultPage(QWidget):
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._menu)
         v.addWidget(self.table, 1)
-        self.empty = EmptyState("vault", "Carpeta vacía",
-                                "Arrastra archivos aquí o pulsa «Añadir archivos». Se guardan cifrados: "
-                                "en el disco no se ven nombres ni contenido.")
+        self.empty = EmptyState("vault", tr("Carpeta vacía"),
+                                tr("Arrastra archivos aquí o pulsa «Añadir archivos». Se guardan cifrados: "
+                                "en el disco no se ven nombres ni contenido."))
         v.addWidget(self.empty, 1)
         self.empty.hide()
 
@@ -101,7 +102,7 @@ class VaultPage(QWidget):
         used, quota = info.get("used", 0), info.get("quota", 0) or 1
         self.usage_bar.setRange(0, 1000)
         self.usage_bar.setValue(int(min(1.0, used / quota) * 1000))
-        self.usage.setText(f"{fmt_size(used)} de {fmt_size(quota)} · {info.get('files', 0)} archivos")
+        self.usage.setText(tr("{value} de {value2} · {value3} archivos", value=fmt_size(used), value2=fmt_size(quota), value3=info.get('files', 0)))
 
     def _go(self, folder: str) -> None:
         self.folder = folder or "/"
@@ -121,7 +122,7 @@ class VaultPage(QWidget):
                 w.deleteLater()
         parts = [p for p in self.folder.split("/") if p]
         path = ""
-        btn = QPushButton("Bóveda")
+        btn = QPushButton(tr("Bóveda"))
         btn.setFlat(True)
         btn.clicked.connect(lambda: self._go("/"))
         self.crumbs.addWidget(btn)
@@ -159,7 +160,7 @@ class VaultPage(QWidget):
                 name = QTableWidgetItem(icons.icon(icons.file_icon_name(e["mime"], e["name"]),
                                                    c["text_secondary"], 20), shown)
                 src = e.get("source") or {}
-                origin = ("de " + src["nick"]) if src.get("nick") else ("recibido" if src else "")
+                origin = (tr("de ") + src["nick"]) if src.get("nick") else (tr("recibido") if src else "")
                 cells = [name, QTableWidgetItem(fmt_size(e["size"])),
                          QTableWidgetItem(fmt_time(e["modified"] * 1000, full=True)),
                          QTableWidgetItem(origin)]
@@ -183,24 +184,24 @@ class VaultPage(QWidget):
             self._open(e)
 
     def _open(self, e: dict) -> None:
-        self.status.setText(f"Descifrando {e['name']}…")
+        self.status.setText(tr("Descifrando {value}…", value=e['name']))
         self.bridge.call("vault_open", e["id"], on_done=lambda p: (
-            self.status.setText("Abierto. La copia descifrada se borra al bloquear la bóveda."),
+            self.status.setText(tr("Abierto. La copia descifrada se borra al bloquear la bóveda.")),
             QDesktopServices.openUrl(QUrl.fromLocalFile(p))), on_error=lambda err: error(self, err))
 
     def _import(self) -> None:
-        paths, _ = QFileDialog.getOpenFileNames(self, "Añadir a la bóveda")
+        paths, _ = QFileDialog.getOpenFileNames(self, tr("Añadir a la bóveda"))
         if paths:
             self._do_import(paths)
 
     def _do_import(self, paths: List[str]) -> None:
-        self.status.setText(f"Cifrando {len(paths)} archivo(s)…")
+        self.status.setText(tr("Cifrando {count} archivo(s)…", count=len(paths)))
         self.bridge.call("vault_import", paths, self.folder,
-                         on_done=lambda _r: (self.status.setText("Añadido a la bóveda."), self.reload()),
+                         on_done=lambda _r: (self.status.setText(tr("Añadido a la bóveda.")), self.reload()),
                          on_error=lambda e: (self.status.setText(""), error(self, e)))
 
     def _mkdir(self) -> None:
-        name = ask_text(self, "Nueva carpeta", "Nombre de la carpeta")
+        name = ask_text(self, tr("Nueva carpeta"), tr("Nombre de la carpeta"))
         if name:
             self.bridge.call("vault_mkdir", self.folder.rstrip("/") + "/" + name.replace("/", "_"),
                              on_done=lambda _r: self.reload(), on_error=lambda e: error(self, e))
@@ -216,35 +217,35 @@ class VaultPage(QWidget):
         folders = [e for e in sel if "folder_name" in e]
         if len(sel) == 1 and files:
             e = files[0]
-            menu.addAction(ic("external"), "Abrir", lambda: self._open(e))
-            menu.addAction(ic("download"), "Guardar una copia en el disco…", lambda: self._export(e))
-            menu.addAction(ic("edit"), "Cambiar nombre", lambda: self._rename(e))
+            menu.addAction(ic("external"), tr("Abrir"), lambda: self._open(e))
+            menu.addAction(ic("download"), tr("Guardar una copia en el disco…"), lambda: self._export(e))
+            menu.addAction(ic("edit"), tr("Cambiar nombre"), lambda: self._rename(e))
         if files and self.send_to_chat:
-            menu.addAction(ic("send"), "Enviar a una conversación…",
+            menu.addAction(ic("send"), tr("Enviar a una conversación…"),
                            lambda: self.send_to_chat([f["id"] for f in files]))
         if files:
-            menu.addAction(ic("folder"), "Mover a…", lambda: self._move(files))
+            menu.addAction(ic("folder"), tr("Mover a…"), lambda: self._move(files))
         if len(sel) == 1 and folders:
-            menu.addAction(ic("edit"), "Cambiar nombre", lambda: self._rename_folder(folders[0]))
+            menu.addAction(ic("edit"), tr("Cambiar nombre"), lambda: self._rename_folder(folders[0]))
         menu.addSeparator()
-        menu.addAction(ic("trash"), "Borrar", lambda: self._delete(files, folders))
+        menu.addAction(ic("trash"), tr("Borrar"), lambda: self._delete(files, folders))
         menu.exec(self.table.viewport().mapToGlobal(pos))
 
     def _export(self, e: dict) -> None:
-        path, _ = QFileDialog.getSaveFileName(self, "Guardar una copia descifrada", e["name"])
+        path, _ = QFileDialog.getSaveFileName(self, tr("Guardar una copia descifrada"), e["name"])
         if path:
             self.bridge.call("vault_export", e["id"], path,
-                             on_done=lambda p: self.status.setText(f"Guardado en {p}"),
+                             on_done=lambda p: self.status.setText(tr("Guardado en {p}", p=p)),
                              on_error=lambda err: error(self, err))
 
     def _rename(self, e: dict) -> None:
-        name = ask_text(self, "Cambiar nombre", "Nuevo nombre", e["name"])
+        name = ask_text(self, tr("Cambiar nombre"), tr("Nuevo nombre"), e["name"])
         if name:
             self.bridge.call("vault_rename", e["id"], name, on_done=lambda _r: self.reload(),
                              on_error=lambda err: error(self, err))
 
     def _rename_folder(self, e: dict) -> None:
-        name = ask_text(self, "Cambiar nombre", "Nuevo nombre", e["folder_name"])
+        name = ask_text(self, tr("Cambiar nombre"), tr("Nuevo nombre"), e["folder_name"])
         if name:
             path = self.folder.rstrip("/") + "/" + e["folder_name"]
             self.bridge.call("vault_rename_folder", path, name, on_done=lambda _r: self.reload(),
@@ -254,16 +255,16 @@ class VaultPage(QWidget):
         self.bridge.call("vault_folders", on_done=lambda folders: self._move_dialog(files, folders))
 
     def _move_dialog(self, files: List[dict], folders: List[str]) -> None:
-        dlg = FormDialog(self, "Mover a", "Mover")
+        dlg = FormDialog(self, tr("Mover a"), tr("Mover"))
         lst = QListWidget()
         c = theme_colors()
         for f in folders:
-            it = QListWidgetItem(icons.icon("folder", c["accent"]), "Bóveda" + (f if f != "/" else ""))
+            it = QListWidgetItem(icons.icon("folder", c["accent"]), tr("Bóveda") + (f if f != "/" else ""))
             it.setData(Qt.UserRole, f)
             lst.addItem(it)
-        dlg.add("Carpeta de destino", lst)
+        dlg.add(tr("Carpeta de destino"), lst)
         new = QLineEdit()
-        new.setPlaceholderText("o escribe una carpeta nueva, p. ej. /Fotos/2026")
+        new.setPlaceholderText(tr("o escribe una carpeta nueva, p. ej. /Fotos/2026"))
         dlg.add("", new)
         if dlg.exec():
             target = new.text().strip() or (lst.currentItem().data(Qt.UserRole) if lst.currentItem() else None)
@@ -273,8 +274,8 @@ class VaultPage(QWidget):
 
     def _delete(self, files: List[dict], folders: List[dict]) -> None:
         n = len(files) + len(folders)
-        text = "Se borrarán de la bóveda" + (" (las carpetas, con todo su contenido)" if folders else "") + "."
-        if not confirm(self, f"Borrar {n} elemento(s)", text, "Borrar"):
+        text = tr("Se borrarán de la bóveda") + (tr(" (las carpetas, con todo su contenido)") if folders else "") + "."
+        if not confirm(self, tr("Borrar {n} elemento(s)", n=n), text, tr("Borrar")):
             return
         if files:
             self.bridge.call("vault_delete", [f["id"] for f in files], on_done=lambda _r: self.reload())

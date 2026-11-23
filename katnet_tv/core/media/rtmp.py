@@ -15,6 +15,7 @@ Soporta Enhanced RTMP (HEVC, AV1, VP9, Opus).
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import asyncio
 import logging
 import os
@@ -109,7 +110,7 @@ class RtmpSession:
     async def handshake(self) -> None:
         c0c1 = await self.reader.readexactly(1 + HANDSHAKE_SIZE)
         if c0c1[0] != 3:
-            raise ConnectionError(f"versión RTMP no soportada: {c0c1[0]}")
+            raise ConnectionError(tr("versión RTMP no soportada: {value}", value=c0c1[0]))
         s1 = struct.pack(">I", int(time.monotonic() * 1000) & 0xFFFFFFFF) + b"\0" * 4 \
             + os.urandom(HANDSHAKE_SIZE - 8)
         c1 = c0c1[1:]
@@ -129,7 +130,7 @@ class RtmpSession:
         st = self.states.get(csid)
         if st is None:
             if fmt != 0:
-                raise ConnectionError("chunk stream sin cabecera completa")
+                raise ConnectionError(tr("chunk stream sin cabecera completa"))
             st = self.states[csid] = _ChunkState()
         new_message = not st.buf
         if fmt == 0:
@@ -160,7 +161,7 @@ class RtmpSession:
             if new_message:
                 st.ts = (st.ts + st.delta) & 0xFFFFFFFF
         if st.length > MAX_MESSAGE:
-            raise ConnectionError("mensaje RTMP demasiado grande")
+            raise ConnectionError(tr("mensaje RTMP demasiado grande"))
         n = min(self.in_chunk, st.length - len(st.buf))
         if n > 0:
             st.buf += await self._read(n)
@@ -242,19 +243,19 @@ class RtmpSession:
                 key = key.rsplit("/", 1)[1]
             sink = self.server.authorize(self.app, key) if not self.publishing else None
             if sink is None:
-                logger.warning("RTMP: clave de emisión rechazada desde %s", self.peer)
+                logger.warning(tr("RTMP: clave de emisión rechazada desde %s"), self.peer)
                 self.send_command("onStatus", 0.0, None,
                                   {"level": "error", "code": "NetStream.Publish.BadName",
-                                   "description": "Clave de emisión no válida"}, sid=sid or 1)
+                                   "description": tr("Clave de emisión no válida")}, sid=sid or 1)
                 await self.writer.drain()
-                raise ConnectionError("clave no válida")
+                raise ConnectionError(tr("clave no válida"))
             self.sink = sink
             self.publishing = True
             self.send_control(MSG_USER, struct.pack(">HI", 0, sid or 1))   # StreamBegin
             self.send_command("onStatus", 0.0, None,
                               {"level": "status", "code": "NetStream.Publish.Start",
-                               "description": "Emisión iniciada"}, sid=sid or 1)
-            logger.info("RTMP: emisión iniciada desde %s", self.peer)
+                               "description": tr("Emisión iniciada")}, sid=sid or 1)
+            logger.info(tr("RTMP: emisión iniciada desde %s"), self.peer)
         elif name in ("FCUnpublish", "deleteStream", "closeStream"):
             self.end()
 
@@ -265,7 +266,7 @@ class RtmpSession:
             try:
                 sink.on_end()
             except Exception:
-                logger.exception("Error al terminar la emisión")
+                logger.exception(tr("Error al terminar la emisión"))
 
 
 class RtmpServer:
@@ -282,7 +283,7 @@ class RtmpServer:
     async def start(self) -> None:
         self._server = await asyncio.start_server(self._on_client, self.host, self.port)
         self.port = self._server.sockets[0].getsockname()[1]
-        logger.info("Ingesta RTMP en rtmp://%s:%s/live", self.host, self.port)
+        logger.info(tr("Ingesta RTMP en rtmp://%s:%s/live"), self.host, self.port)
 
     async def stop(self) -> None:
         if self._server:
@@ -297,9 +298,9 @@ class RtmpServer:
         try:
             await session.run()
         except (asyncio.IncompleteReadError, ConnectionError, OSError) as e:
-            logger.debug("RTMP: sesión terminada: %s", e)
+            logger.debug(tr("RTMP: sesión terminada: %s"), e)
         except Exception:
-            logger.exception("RTMP: error en la sesión")
+            logger.exception(tr("RTMP: error en la sesión"))
         finally:
             session.end()
             self.sessions.discard(session)

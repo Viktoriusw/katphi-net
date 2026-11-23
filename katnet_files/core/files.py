@@ -23,6 +23,7 @@ cifradas de la red (por Tor en modo Tor).
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import asyncio
 import hashlib
 import json
@@ -43,7 +44,8 @@ from katnet.blobs import CHUNK, chunk_count
 from katnet.host import Connection, Host, RequestError
 from katnet.identity import KeyPair, b64, unb64, write_secret
 from katnet.ratelimit import RateMeter
-from katnet.plus import PlusRequired, fmt_mb
+from katnet.plus import FREE_MAX_FILE_BYTES, PlusRequired, PlusUnverified, fmt_mb
+from katnet.plus_ticket import ticket_valid
 from katnet.users import Users, new_id, now_ms
 
 logger = logging.getLogger(__name__)
@@ -52,7 +54,7 @@ PARALLEL = 4
 AUTO_DOWNLOAD_DEFAULT = 5 * 1024 * 1024
 OFFER_RETRY = 60
 MAX_OFFERS = 300
-OFFER_FIELDS = ("xfer", "name", "size", "sha256", "hroot", "chunks", "token", "mime")
+OFFER_FIELDS = ("xfer", "name", "size", "sha256", "hroot", "chunks", "token", "mime", "plus")
 
 
 class TransferError(Exception):
@@ -94,6 +96,23 @@ def clean_offer(f: dict, sender: str) -> dict:
     return out
 
 
+def offer_allowed(offer: dict, sender: str, at: Optional[float] = None) -> bool:
+    """Los clientes oficiales solo aceptan archivos de más de 100 MB de quien
+    tiene Katphi Net Plus: la oferta debe llevar su ticket, válido en ``at``
+    (cuando llegó; ahora si es None)."""
+    try:
+        size = int(offer.get("size", 0) or 0)
+    except (TypeError, ValueError):
+        return False
+    if size <= FREE_MAX_FILE_BYTES:
+        return True
+    try:
+        key = unb64(sender)
+    except Exception:
+        return False
+    return ticket_valid(offer.get("plus"), key, at=at)
+
+
 def unique_path(folder: Path, name: str) -> Path:
     target = folder / name
     stem, suffix = os.path.splitext(name)
@@ -125,7 +144,7 @@ class FileState:
         except FileNotFoundError:
             self.data = {}
         except Exception as e:
-            logger.warning("Estado de Katphi Files ilegible (%s): se empieza de cero", e)
+            logger.warning(tr("Estado de Katphi Files ilegible (%s): se empieza de cero"), e)
             self.data = {}
 
     def get(self, key: str, default=None):
@@ -163,7 +182,7 @@ class FolderIncoming:
 
     def write_chunk(self, i: int, data: bytes) -> None:
         if not 0 <= i < self.chunks or len(data) != self.chunk_len(i):
-            raise TransferError("bloque no válido")
+            raise TransferError(tr("bloque no válido"))
         with open(self.part, "r+b") as f:
             f.seek(i * CHUNK)
             f.write(data)
@@ -171,11 +190,11 @@ class FolderIncoming:
 
     def finalize(self) -> Path:
         if len(self.done) < self.chunks:
-            raise TransferError("faltan bloques")
+            raise TransferError(tr("faltan bloques"))
         sha, _ = _hash_path(self.part)
         if self.sha256 and sha != self.sha256:
             self.abort()
-            raise TransferError("el archivo recibido no coincide con su huella")
+            raise TransferError(tr("el archivo recibido no coincide con su huella"))
         self.dest.mkdir(parents=True, exist_ok=True)
         target = unique_path(self.dest, self.name)
         os.replace(self.part, target)
@@ -227,6 +246,8 @@ class FileService:
         self.transfers: Dict[str, Transfer] = {}
         self.uploads: Dict[str, dict] = {}  # xfer -> {name, sent, rate}
         self.max_share_size: Optional[int] = None    # None = sin límite (Katphi Net Plus)
+        # Ticket Plus propio para una clave (lo fija FilesFeature: NetNode.plus_ticket)
+        self.plus_ticket: Callable[..., Optional[dict]] = lambda key, at=None: None
         self.auto_download = AUTO_DOWNLOAD_DEFAULT
         self.listeners: List[Callable[[str, object], None]] = []
         self.active = False
@@ -240,7 +261,7 @@ class FileService:
             try:
                 cb(event, data)
             except Exception:
-                logger.exception("Error en un oyente de archivos")
+                logger.exception(tr("Error en un oyente de archivos"))
 
     @property
     def vault_ready(self) -> bool:
@@ -323,11 +344,17 @@ class FileService:
         """Sin Katphi Net Plus solo se comparten archivos de hasta max_share_size."""
         limit = self.max_share_size
         if limit is not None and size > limit:
-            raise PlusRequired(f"Enviar archivos de más de {fmt_mb(limit)}")
+            raise PlusRequired(tr("Enviar archivos de más de {value}", value=fmt_mb(limit)))
+        if size > FREE_MAX_FILE_BYTES and self._own_ticket() is None:
+            # Con Plus pero sin ticket: los demás clientes oficiales rechazarían la oferta
+            raise PlusUnverified(tr("Enviar archivos de más de {value}", value=fmt_mb(FREE_MAX_FILE_BYTES)))
+
+    def _own_ticket(self) -> Optional[dict]:
+        return self.plus_ticket(unb64(self.users.me))
 
     async def offer_from_vault(self, fid: str) -> dict:
         if not self.vault_ready:
-            raise VaultUnavailable("abre la bóveda para compartir sus archivos")
+            raise VaultUnavailable(tr("abre la bóveda para compartir sus archivos"))
         vault = self.vault
         f = vault.get(fid)
         self._check_size(f.size)
@@ -360,9 +387,14 @@ class FileService:
         self.shares[xfer] = dict(src, token=token, hashes=b64(hashes), size=size, name=name,
                                  created=time.time())
         self._save_shares()
-        return {"xfer": xfer, "name": name[:200], "size": size, "sha256": sha,
-                "hroot": hroot_of(hashes), "chunks": chunk_count(size), "token": token,
-                "mime": mime, "sources": [self.users.me]}
+        offer = {"xfer": xfer, "name": name[:200], "size": size, "sha256": sha,
+                 "hroot": hroot_of(hashes), "chunks": chunk_count(size), "token": token,
+                 "mime": mime, "sources": [self.users.me]}
+        if size > FREE_MAX_FILE_BYTES:
+            ticket = self._own_ticket()
+            if ticket is not None:
+                offer["plus"] = ticket
+        return offer
 
     def unshare(self, xfer: str) -> None:
         if self.shares.pop(xfer, None) is not None:
@@ -372,33 +404,33 @@ class FileService:
     def _share(self, h: dict) -> dict:
         share = self.shares.get(str(h.get("xfer", "")))
         if share is None or not secrets.compare_digest(share["token"], str(h.get("token", ""))):
-            raise RequestError("no autorizado")
+            raise RequestError(tr("no autorizado"))
         return share
 
     async def _on_hashes(self, conn: Connection, h: dict, payload: bytes):
         if not self.active:
-            raise RequestError("no disponible")
+            raise RequestError(tr("no disponible"))
         share = self._share(h)
         return {"n": len(unb64(share["hashes"])) // 32}, unb64(share["hashes"])
 
     async def _on_chunk(self, conn: Connection, h: dict, payload: bytes):
         if not self.active:
-            raise RequestError("no disponible")
+            raise RequestError(tr("no disponible"))
         share = self._share(h)
         i = int(h.get("i", -1))
         n = chunk_count(share["size"])
         if not 0 <= i < n:
-            raise RequestError("bloque fuera de rango")
+            raise RequestError(tr("bloque fuera de rango"))
         loop = asyncio.get_running_loop()
         if share["kind"] == "vault":
             if not self.vault_ready:
-                raise RequestError("el remitente tiene la bóveda cerrada")
+                raise RequestError(tr("el remitente tiene la bóveda cerrada"))
             data = await loop.run_in_executor(None, self.vault.read_chunk, share["fid"], i)
         else:
             def read():
                 p = Path(share["path"])
                 if abs(p.stat().st_mtime - share["mtime"]) > 1:
-                    raise RequestError("el archivo ha cambiado en el disco")
+                    raise RequestError(tr("el archivo ha cambiado en el disco"))
                 with open(p, "rb") as fh:
                     fh.seek(i * CHUNK)
                     return fh.read(CHUNK)
@@ -431,11 +463,11 @@ class FileService:
                            fids: Optional[List[str]] = None, note: str = "") -> List[dict]:
         pub = Users.pub_b64(user_id)
         if pub == self.users.me:
-            raise ValueError("ese es tu propio ID")
+            raise ValueError(tr("ese es tu propio ID"))
         offers = [await self.offer_from_path(p) for p in (paths or [])]
         offers += [await self.offer_from_vault(fid) for fid in (fids or [])]
         if not offers:
-            raise ValueError("elige al menos un archivo")
+            raise ValueError(tr("elige al menos un archivo"))
         sent = self.state.get("sent", [])
         out = []
         for offer in offers:
@@ -473,7 +505,7 @@ class FileService:
                 try:
                     await self._deliver_offer(rec)
                 except Exception:
-                    logger.debug("Reintento de oferta fallido", exc_info=True)
+                    logger.debug(tr("Reintento de oferta fallido"), exc_info=True)
             self.emit("sent", self.sent_offers())
 
     @staticmethod
@@ -515,6 +547,10 @@ class FileService:
         oid = str(body.get("id", ""))[:40] or new_id()
         if any(o["id"] == oid for o in offers):
             return True
+        if not offer_allowed(f, sender):
+            logger.info(tr("Oferta de %s MB de %s sin Katphi Net Plus: rechazada"),
+                        int(f.get("size", 0) or 0) // (1024 * 1024), sender[:8])
+            return True
         nick = str(body.get("nick", ""))[:32]
         offers.append({"id": oid, "from": sender, "nick": nick, "offer": clean_offer(f, sender),
                        "note": str(body.get("note", ""))[:500], "ts": now_ms(), "state": "new"})
@@ -540,9 +576,9 @@ class FileService:
         offers = self.state.get("offers", [])
         o = next((x for x in offers if x["id"] == oid), None)
         if o is None:
-            raise ValueError("oferta desconocida")
+            raise ValueError(tr("oferta desconocida"))
         if target == "vault" and not self.vault_ready:
-            raise VaultUnavailable("abre la bóveda (Katphi Chat) para guardar ahí")
+            raise VaultUnavailable(tr("abre la bóveda (Katphi Chat) para guardar ahí"))
         o["state"] = "accepted"
         self.state.put("offers", offers)
         view = self.download_offer(o["offer"], o["from"], o.get("nick", ""), target=target,
@@ -584,14 +620,17 @@ class FileService:
         """Descarga el adjunto de un mensaje del chat a la bóveda."""
         m = self.messenger
         if m is None or not m.active:
-            raise VaultUnavailable("abre la bóveda para descargar adjuntos")
+            raise VaultUnavailable(tr("abre la bóveda para descargar adjuntos"))
         msg = m.store.get_msg(msg_id)
         if not msg or not msg.get("file"):
-            raise ValueError("ese mensaje no tiene archivo")
+            raise ValueError(tr("ese mensaje no tiene archivo"))
         offer = msg["file"]
         conv = m._conv(conv_id) or {}
         title = m._conv_view(conv).get("title", "") if conv else ""
-        sender = offer.get("sources", [""])[0]
+        # El ticket tiene que ser de quien envió el mensaje, no de una fuente declarada
+        sender = Users.pub_b64(msg["from"]) if msg.get("from") else offer.get("sources", [""])[0]
+        if not offer_allowed(offer, sender, at=(msg.get("ts") or 0) / 1000 or None):
+            raise PermissionError(tr("El archivo pasa de {value} y quien lo envía no tiene Katphi Net Plus verificado.", value=fmt_mb(FREE_MAX_FILE_BYTES)))
         return self.download_offer(offer, sender, msg.get("nick", ""), target="vault",
                                    folder=folder or ("/Recibidos/" + (title or "otros").replace("/", "_")),
                                    conv=conv_id, msg=msg_id, auto=auto)
@@ -689,7 +728,7 @@ class FileService:
         if r.get("target") == "vault":
             if not self.vault_ready:
                 r["wait_vault"] = True
-                raise VaultUnavailable("la bóveda está cerrada: la descarga sigue al abrirla")
+                raise VaultUnavailable(tr("la bóveda está cerrada: la descarga sigue al abrirla"))
             return self.vault.begin_incoming(
                 offer["size"], offer["name"], r["folder"] or "/Recibidos", offer.get("sha256", ""),
                 source={"user": Users.uid(r["from"]) if r["from"] else "",
@@ -715,7 +754,7 @@ class FileService:
                                                   "token": offer["token"]},
                                                  timeout=60 * self.host.timeout_scale)
                 if hroot_of(hashes) != offer.get("hroot") or len(hashes) != 32 * offer["chunks"]:
-                    raise TransferError("la lista de bloques no coincide con la oferta")
+                    raise TransferError(tr("la lista de bloques no coincide con la oferta"))
                 t.hashes = hashes
             pending = [i for i in range(offer["chunks"]) if i not in t.incoming.done]
             queue: asyncio.Queue = asyncio.Queue()
@@ -735,14 +774,14 @@ class FileService:
                                 {"t": "file.chunk", "xfer": offer["xfer"], "token": offer["token"], "i": i},
                                 timeout=90 * self.host.timeout_scale)
                             if hashlib.sha256(data).digest() != t.hashes[i * 32:(i + 1) * 32]:
-                                raise TransferError(f"bloque {i} dañado")
+                                raise TransferError(tr("bloque {i} dañado", i=i))
                             await asyncio.get_running_loop().run_in_executor(
                                 None, t.incoming.write_chunk, i, data)
                             break
                         except (RequestError, ConnectionError, asyncio.TimeoutError, TransferError) as e:
                             if attempt == 3:
                                 raise
-                            logger.debug("Reintento del bloque %s: %s", i, e)
+                            logger.debug(tr("Reintento del bloque %s: %s"), i, e)
                             await asyncio.sleep(2 * (attempt + 1))
                     t.rx.add(len(data))
                     r["done"] = sorted(t.incoming.done)
@@ -777,7 +816,7 @@ class FileService:
             r["state"] = "paused" if isinstance(e, VaultUnavailable) else "error"
             r["error"] = str(e) or type(e).__name__
             if not isinstance(e, VaultUnavailable):
-                logger.info("Descarga de %s fallida: %s", offer.get("name"), r["error"])
+                logger.info(tr("Descarga de %s fallida: %s"), offer.get("name"), r["error"])
         finally:
             if r["state"] != "done" and t.incoming is not None:
                 r["done"] = sorted(t.incoming.done)
@@ -792,4 +831,4 @@ class FileService:
                 return await self.users.connect_user(pub)
             except Exception:
                 continue
-        raise ConnectionError("ninguna fuente disponible: el remitente no está conectado")
+        raise ConnectionError(tr("ninguna fuente disponible: el remitente no está conectado"))

@@ -17,6 +17,7 @@ KATNET_PLAYER=qt fuerza QtMultimedia (tests).
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import logging
 import os
 import shutil
@@ -38,7 +39,7 @@ try:
     from PySide6.QtMultimediaWidgets import QVideoWidget
     MULTIMEDIA = True
 except Exception as e:     # pragma: no cover - depende de la instalación
-    logger.warning("QtMultimedia no disponible: %s", e)
+    logger.warning(tr("QtMultimedia no disponible: %s"), e)
     MULTIMEDIA = False
 
 
@@ -60,7 +61,7 @@ def _make_mpv(parent):
         return None
     ok, reason = np.is_available()
     if not ok:
-        logger.info("Reproductor: libmpv no disponible (%s); se usa QtMultimedia", reason)
+        logger.info(tr("Reproductor: libmpv no disponible (%s); se usa QtMultimedia"), reason)
         return None
     # yt-dlp se decide al crear libmpv y aquí nunca hace falta: solo se reproduce
     # el flujo local, y es un programa que saldría a Internet sin pasar por Tor
@@ -69,7 +70,7 @@ def _make_mpv(parent):
     try:
         mpv = np._MpvBackend(parent)
     except Exception as e:
-        logger.warning("Reproductor: no se pudo iniciar libmpv: %s", e)
+        logger.warning(tr("Reproductor: no se pudo iniciar libmpv: %s"), e)
         return None
     finally:
         np.accepts_page_urls = page_urls
@@ -77,7 +78,7 @@ def _make_mpv(parent):
     # último fotograma
     mpv._set("keep-open", "no")
     if not _lock_down_mpv(np, mpv):
-        logger.warning("Reproductor: no se pudo restringir libmpv; no se usa")
+        logger.warning(tr("Reproductor: no se pudo restringir libmpv; no se usa"))
         mpv.shutdown()
         return None
     return mpv
@@ -93,7 +94,7 @@ def _lock_down_mpv(np, mpv) -> bool:
     for name, value in MPV_LOCKDOWN.items():
         err = np._libmpv.mpv_set_property_string(mpv.handle, name.encode(), value.encode())
         if err < 0:
-            logger.warning("libmpv rechazó %s=%s (%s)", name, value, err)
+            logger.warning(tr("libmpv rechazó %s=%s (%s)"), name, value, err)
             return False
     return True
 
@@ -102,7 +103,7 @@ def decoder_hint() -> str:
     np = _native_player_module()
     hint = np.install_hint() if np is not None else ""
     if not hint and sys.platform.startswith("linux"):
-        hint = "Instala libmpv desde tu distribución (Debian/Ubuntu: sudo apt install libmpv2)."
+        hint = tr("Instala libmpv desde tu distribución (Debian/Ubuntu: sudo apt install libmpv2).")
     return hint
 
 
@@ -133,7 +134,7 @@ class PlayerWindow(QWidget):
         self._retry.timeout.connect(self._reload)
         self._msg_ids = {}
         self._rejected = False
-        self.setWindowTitle(f"{self.title} — Katphi TV")
+        self.setWindowTitle(tr("{title} — Katphi TV", title=self.title))
         self.resize(1280, 760)
         self._build()
         bridge.chat_event.connect(self._on_chat_event)
@@ -152,7 +153,7 @@ class PlayerWindow(QWidget):
         lv = QVBoxLayout(left)
         lv.setContentsMargins(10, 10, 6, 10)
         top = QHBoxLayout()
-        self.live_lbl = QLabel("EN DIRECTO")
+        self.live_lbl = QLabel(tr("EN DIRECTO"))
         self.live_lbl.setProperty("role", "live")
         self.title_lbl = QLabel(esc(self.title))
         self.title_lbl.setProperty("role", "title")
@@ -184,18 +185,18 @@ class PlayerWindow(QWidget):
             self.player.mediaStatusChanged.connect(self._on_media_status)
             lv.addWidget(self.video, 1)
         else:
-            self.video = QLabel("QtMultimedia no está disponible en esta instalación.\n"
-                                "Usa «Abrir en pestaña» o un reproductor externo.")
+            self.video = QLabel(tr("QtMultimedia no está disponible en esta instalación.\n"
+                                "Usa «Abrir en pestaña» o un reproductor externo."))
             self.video.setAlignment(Qt.AlignCenter)
             self.video.setStyleSheet("QWidget { background: #000; color: #ccc; }")
             lv.addWidget(self.video, 1)
 
         controls = QHBoxLayout()
-        self.state_lbl = QLabel("Conectando con la sala…")
+        self.state_lbl = QLabel(tr("Conectando con la sala…"))
         self.state_lbl.setProperty("role", "muted")
         controls.addWidget(self.state_lbl, 1)
         if self.mpv is not None or self.player is not None:
-            self.mute_btn = QPushButton("Silenciar")
+            self.mute_btn = QPushButton(tr("Silenciar"))
             self.mute_btn.setCheckable(True)
             self.mute_btn.toggled.connect(self._set_muted)
             controls.addWidget(self.mute_btn)
@@ -207,22 +208,22 @@ class PlayerWindow(QWidget):
             self._set_volume(80)
             controls.addWidget(self.volume)
         self.quality_box = QComboBox()
-        self.quality_box.addItem("Calidad automática", "auto")
-        self.quality_box.addItem("Original", "src")
-        self.quality_box.addItem("Baja (480p)", "low")
+        self.quality_box.addItem(tr("Calidad automática"), "auto")
+        self.quality_box.addItem(tr("Original"), "src")
+        self.quality_box.addItem(tr("Baja (480p)"), "low")
         self.quality_box.currentIndexChanged.connect(self._on_quality)
         controls.addWidget(self.quality_box)
-        full = QPushButton("Pantalla completa")
+        full = QPushButton(tr("Pantalla completa"))
         full.clicked.connect(self._toggle_fullscreen)
         controls.addWidget(full)
-        more = QPushButton("Abrir en…")
+        more = QPushButton(tr("Abrir en…"))
         menu = QMenu(more)
         if self.open_url:
-            menu.addAction("Pestaña del navegador (MSE)", self._open_tab)
+            menu.addAction(tr("Pestaña del navegador (MSE)"), self._open_tab)
         for label, exe in external_players():
             menu.addAction(label, lambda e=exe: self._open_external(e))
-        menu.addAction("Copiar URL del flujo", self._copy_url)
-        menu.addAction("Copiar ID de la sala", lambda: QGuiApplication.clipboard().setText(self.room_id))
+        menu.addAction(tr("Copiar URL del flujo"), self._copy_url)
+        menu.addAction(tr("Copiar ID de la sala"), lambda: QGuiApplication.clipboard().setText(self.room_id))
         more.setMenu(menu)
         controls.addWidget(more)
         lv.addLayout(controls)
@@ -235,7 +236,7 @@ class PlayerWindow(QWidget):
         right.setMinimumWidth(260)
         rv = QVBoxLayout(right)
         rv.setContentsMargins(6, 10, 10, 10)
-        chat_title = QLabel("Chat de la sala")
+        chat_title = QLabel(tr("Chat de la sala"))
         chat_title.setProperty("role", "title")
         rv.addWidget(chat_title)
         self.chat = QListWidget()
@@ -245,16 +246,16 @@ class PlayerWindow(QWidget):
         rv.addWidget(self.chat, 1)
         row = QHBoxLayout()
         self.input = QLineEdit()
-        self.input.setPlaceholderText("Escribe un mensaje…")
+        self.input.setPlaceholderText(tr("Escribe un mensaje…"))
         self.input.setMaxLength(500)
         self.input.returnPressed.connect(self._send)
-        send = QPushButton("Enviar")
+        send = QPushButton(tr("Enviar"))
         send.setProperty("role", "primary")
         send.clicked.connect(self._send)
         row.addWidget(self.input, 1)
         row.addWidget(send)
         rv.addLayout(row)
-        hint = QLabel("Los mensajes van firmados con una clave solo de esta sala y viajan por la red P2P.")
+        hint = QLabel(tr("Los mensajes van firmados con una clave solo de esta sala y viajan por la red P2P."))
         hint.setProperty("role", "muted")
         hint.setWordWrap(True)
         rv.addWidget(hint)
@@ -281,7 +282,7 @@ class PlayerWindow(QWidget):
 
     def start(self, quality: str = "auto") -> None:
         self.quality = quality
-        self.state_lbl.setText("Buscando la sala en la red…")
+        self.state_lbl.setText(tr("Buscando la sala en la red…"))
         self.bridge.call("watch", self.room_id, quality, on_done=self._on_watch,
                          on_error=self._on_watch_error)
         self.bridge.call("chat_history", self.room_id, on_done=self._load_history)
@@ -291,22 +292,22 @@ class PlayerWindow(QWidget):
         if info.get("title"):
             self.title = info["title"]
             self.title_lbl.setText(esc(self.title))
-            self.setWindowTitle(f"{self.title} — Katphi TV")
+            self.setWindowTitle(tr("{title} — Katphi TV", title=self.title))
         if not info.get("found"):
-            self.state_lbl.setText("La sala no aparece en el directorio; probando por su ID…")
+            self.state_lbl.setText(tr("La sala no aparece en el directorio; probando por su ID…"))
         else:
-            self.state_lbl.setText("Uniéndose a la malla de espectadores…")
+            self.state_lbl.setText(tr("Uniéndose a la malla de espectadores…"))
         self._reload()
 
     def _on_watch_error(self, err) -> None:
-        self.state_lbl.setText(f"No se pudo entrar en la sala: {err}")
+        self.state_lbl.setText(tr("No se pudo entrar en la sala: {err}", err=err))
 
     def _set_muted(self, muted: bool) -> None:
         if self.mpv is not None:
             self.mpv.set_muted(muted)
         elif self.player is not None:
             self.audio.setMuted(muted)
-        self.mute_btn.setText("Activar sonido" if muted else "Silenciar")
+        self.mute_btn.setText(tr("Activar sonido") if muted else tr("Silenciar"))
 
     def _set_volume(self, value: int) -> None:
         if self.mpv is not None:
@@ -332,7 +333,7 @@ class PlayerWindow(QWidget):
         if self.player is None or error == QMediaPlayer.NoError:
             return
         text = text or self.player.errorString()
-        logger.info("Reproductor: %s", text)
+        logger.info(tr("Reproductor: %s"), text)
         low = text.lower()
         if "decoder" in low or "codec" in low:
             # QtMultimedia sin H.264 (builds sin códecs patentados): reintentar
@@ -341,35 +342,35 @@ class PlayerWindow(QWidget):
                 self._decoder_missing = True
                 hint = decoder_hint()
                 self.state_lbl.setText(
-                    "Este equipo no tiene un decodificador de vídeo H.264 que Katphi pueda usar."
+                    tr("Este equipo no tiene un decodificador de vídeo H.264 que Katphi pueda usar.")
                     + (f"\n{hint}" if hint else "")
-                    + "\nMientras tanto puedes usar «Abrir en…».")
+                    + tr("\nMientras tanto puedes usar «Abrir en…»."))
                 self.state_lbl.setWordWrap(True)
             return
-        self.state_lbl.setText("Esperando vídeo… (reintentando)")
+        self.state_lbl.setText(tr("Esperando vídeo… (reintentando)"))
         self._retry.start(3000)
 
     def _on_mpv_error(self, text: str) -> None:
-        logger.info("Reproductor (libmpv): %s", text)
-        self.state_lbl.setText("Esperando vídeo… (reintentando)")
+        logger.info(tr("Reproductor (libmpv): %s"), text)
+        self.state_lbl.setText(tr("Esperando vídeo… (reintentando)"))
         self._retry.start(3000)
 
     def _on_mpv_finished(self) -> None:
-        self.state_lbl.setText("Reconectando…")
+        self.state_lbl.setText(tr("Reconectando…"))
         self._retry.start(1500)
 
     def _on_mpv_position(self, _seconds: float) -> None:
-        if self.state_lbl.text() != "En directo":
-            self.state_lbl.setText("En directo")
+        if self.state_lbl.text() != tr("En directo"):
+            self.state_lbl.setText(tr("En directo"))
 
     def _on_media_status(self, status) -> None:
         if status in (QMediaPlayer.EndOfMedia, QMediaPlayer.InvalidMedia):
-            self.state_lbl.setText("Reconectando…")
+            self.state_lbl.setText(tr("Reconectando…"))
             self._retry.start(1500)
         elif status in (QMediaPlayer.BufferedMedia, QMediaPlayer.LoadedMedia):
-            self.state_lbl.setText("En directo")
+            self.state_lbl.setText(tr("En directo"))
         elif status == QMediaPlayer.StalledMedia:
-            self.state_lbl.setText("Cargando…")
+            self.state_lbl.setText(tr("Cargando…"))
 
     def _on_quality(self) -> None:
         q = self.quality_box.currentData()
@@ -397,7 +398,7 @@ class PlayerWindow(QWidget):
                 args[1:1] = ["--demuxer=lavf", "--demuxer-lavf-format=mov", "--ytdl=no"]
             subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kwargs)
         except Exception as e:
-            QMessageBox.warning(self, "Katphi TV", f"No se pudo abrir el reproductor: {e}")
+            QMessageBox.warning(self, tr("Katphi TV"), tr("No se pudo abrir el reproductor: {e}", e=e))
 
     def _copy_url(self) -> None:
         if self.info.get("url"):
@@ -414,8 +415,8 @@ class PlayerWindow(QWidget):
         elif self.player is not None:
             self.player.stop()
         self.state_lbl.setWordWrap(True)
-        self.state_lbl.setText("Sala bloqueada por seguridad: su emisor envía datos que no son "
-                               "vídeo. No se ha reproducido nada y no se reenvía a otros.")
+        self.state_lbl.setText(tr("Sala bloqueada por seguridad: su emisor envía datos que no son "
+                               "vídeo. No se ha reproducido nada y no se reenvía a otros."))
 
     def _on_status(self, st: dict) -> None:
         if self.room_id in st.get("rejected_rooms", {}):
@@ -430,20 +431,20 @@ class PlayerWindow(QWidget):
         elif bc:
             sw = bc.get("swarm")
         if bc:
-            self.viewers_lbl.setText(f"{bc.get('viewers', 0)} espectadores · {fmt_duration(bc.get('started'))}")
+            self.viewers_lbl.setText(tr("{value} espectadores · {value2}", value=bc.get('viewers', 0), value2=fmt_duration(bc.get('started'))))
         if not sw:
             return
-        parts = [f"Calidad: {'original' if sw['rendition'] == 'src' else 'baja'}",
+        parts = [tr("Calidad: {value}", value='original' if sw['rendition'] == 'src' else tr('baja')),
                  f"{fmt_kbps(sw.get('bitrate_kbps'))}"]
         if sw.get("source"):
-            parts.append(f"origen · {sw['neighbours']} vecinos directos")
+            parts.append(tr("origen · {value} vecinos directos", value=sw['neighbours']))
         else:
             dist = sw.get("dist", 255)
-            parts.append("sin camino al emisor" if dist >= 255 else f"{dist} saltos del emisor")
-            parts.append(f"{sw['neighbours']} vecinos")
+            parts.append(tr("sin camino al emisor") if dist >= 255 else tr("{dist} saltos del emisor", dist=dist))
+            parts.append(tr("{value} vecinos", value=sw['neighbours']))
             if sw.get("buffer_pieces") is not None:
-                parts.append(f"búfer {sw['buffer_pieces']} trozos")
-        parts.append(f"bajada {fmt_kbps(sw.get('rx_kbps'))} · subida {fmt_kbps(sw.get('tx_kbps'))}")
+                parts.append(tr("búfer {value} trozos", value=sw['buffer_pieces']))
+        parts.append(tr("bajada {value} · subida {value2}", value=fmt_kbps(sw.get('rx_kbps')), value2=fmt_kbps(sw.get('tx_kbps'))))
         if sw.get("super_peer"):
             parts.append("super-peer")
         self.stats_lbl.setText(" · ".join(parts))
@@ -462,21 +463,21 @@ class PlayerWindow(QWidget):
         elif event == "delete":
             item = self._msg_ids.get(data.get("id"))
             if item is not None:
-                item.setText("(mensaje borrado por un moderador)")
+                item.setText(tr("(mensaje borrado por un moderador)"))
                 item.setForeground(Qt.gray)
         elif event == "system":
             self._add_system(data.get("text", ""))
         elif event == "ban":
-            self._add_system("Un usuario ha sido baneado.")
+            self._add_system(tr("Un usuario ha sido baneado."))
 
     def _add_message(self, m: dict) -> None:
         if m.get("id") in self._msg_ids:
             return
-        badge = "[emisor] " if m.get("owner") else ("[mod] " if m.get("mod") else "")
-        text = "(mensaje borrado)" if m.get("deleted") else m.get("text", "")
+        badge = tr("[emisor] ") if m.get("owner") else ("[mod] " if m.get("mod") else "")
+        text = tr("(mensaje borrado)") if m.get("deleted") else m.get("text", "")
         item = QListWidgetItem(f"{badge}{m.get('nick') or m.get('author_short')}: {text}")
         item.setData(Qt.UserRole, m)
-        item.setToolTip(f"ID de usuario: {m.get('author_short')}")
+        item.setToolTip(tr("ID de usuario: {value}", value=m.get('author_short')))
         c = theme_colors()
         if m.get("owner"):
             item.setForeground(QColor(c["warning"]))
@@ -511,8 +512,8 @@ class PlayerWindow(QWidget):
         if not m:
             return
         menu = QMenu(self)
-        menu.addAction("Copiar mensaje", lambda: QGuiApplication.clipboard().setText(m.get("text", "")))
-        menu.addAction("Ocultar a este usuario (solo para mí)",
+        menu.addAction(tr("Copiar mensaje"), lambda: QGuiApplication.clipboard().setText(m.get("text", "")))
+        menu.addAction(tr("Ocultar a este usuario (solo para mí)"),
                        lambda: self.bridge.call("blocklist_user", m["author"]))
         node = self.bridge.node
         can_mod = False
@@ -523,13 +524,13 @@ class PlayerWindow(QWidget):
             pass
         if can_mod:
             menu.addSeparator()
-            menu.addAction("Borrar mensaje", lambda: self.bridge.call("chat_delete", self.room_id, m["id"]))
-            menu.addAction("Banear 10 minutos",
+            menu.addAction(tr("Borrar mensaje"), lambda: self.bridge.call("chat_delete", self.room_id, m["id"]))
+            menu.addAction(tr("Banear 10 minutos"),
                            lambda: self.bridge.call("chat_ban", self.room_id, m["author"], 600))
-            menu.addAction("Banear para siempre",
+            menu.addAction(tr("Banear para siempre"),
                            lambda: self.bridge.call("chat_ban", self.room_id, m["author"], 0))
             if self.own:
-                menu.addAction("Nombrar moderador",
+                menu.addAction(tr("Nombrar moderador"),
                                lambda: self.bridge.call("chat_add_mod", self.room_id, m["author"]))
         menu.exec(self.chat.mapToGlobal(pos))
 

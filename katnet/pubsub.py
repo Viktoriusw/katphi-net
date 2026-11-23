@@ -14,6 +14,7 @@ envió; con demasiados, el nodo queda bloqueado un rato.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import asyncio
 import collections
 import hashlib
@@ -210,7 +211,7 @@ class PubSub:
 
     def publish(self, topic: str, data: bytes, keypair: KeyPair) -> Message:
         if len(data) > MAX_DATA:
-            raise ValueError("mensaje demasiado grande")
+            raise ValueError(tr("mensaje demasiado grande"))
         # Aleatoria: un contador por nodo delataría que dos claves distintas
         # publican desde el mismo equipo (y a qué hora arrancó)
         seq = secrets.randbits(63)
@@ -252,7 +253,7 @@ class PubSub:
             try:
                 handler(msg)
             except Exception:
-                logger.exception("Error en el manejador del tema %s", msg.topic)
+                logger.exception(tr("Error en el manejador del tema %s"), msg.topic)
 
     def _validator_for(self, topic: str) -> Optional[Validator]:
         best = None
@@ -265,12 +266,12 @@ class PubSub:
         score = self.penalty.get(pid, 0.0) + amount
         self.penalty[pid] = score
         if score >= PENALTY_BAN:
-            logger.info("Nodo %s bloqueado por enviar mensajes no válidos", b64(pid)[:8])
+            logger.info(tr("Nodo %s bloqueado por enviar mensajes no válidos"), b64(pid)[:8])
             self.host.peerstore.ban(pid, 600)
             self.penalty.pop(pid, None)
             conn = self.host.get(pid)
             if conn:
-                conn.close("mensajes no válidos")
+                conn.close(tr("mensajes no válidos"))
 
     async def _on_msg(self, conn: Connection, header: dict, payload: bytes) -> None:
         try:
@@ -340,7 +341,7 @@ class PubSub:
             try:
                 self.heartbeat()
             except Exception:
-                logger.exception("Error en el latido de pubsub")
+                logger.exception(tr("Error en el latido de pubsub"))
 
     def heartbeat(self) -> None:
         for topic in list(self.subs):

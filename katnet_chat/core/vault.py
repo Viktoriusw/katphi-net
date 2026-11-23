@@ -22,6 +22,7 @@ la elige el usuario y nada se escribe si no cabe.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import hashlib
 import json
 import logging
@@ -135,7 +136,7 @@ class IncomingFile:
 
     def write_chunk(self, index: int, data: bytes) -> None:
         if not 0 <= index < self.chunks or len(data) != self.chunk_len(index):
-            raise VaultError("bloque no válido")
+            raise VaultError(tr("bloque no válido"))
         ct = self.vault._encrypt_chunk(self.fid, index, index == self.chunks - 1, data)
         with open(self.path, "r+b") as f:
             f.seek(index * ENC_CHUNK)
@@ -148,7 +149,7 @@ class IncomingFile:
 
     def finalize(self) -> VaultFile:
         if not self.complete:
-            raise VaultError("faltan bloques")
+            raise VaultError(tr("faltan bloques"))
         return self.vault._finish_incoming(self)
 
     def abort(self) -> None:
@@ -183,7 +184,7 @@ class Vault:
 
     def _require(self) -> bytes:
         if self._master is None:
-            raise VaultLocked("la bóveda está bloqueada")
+            raise VaultLocked(tr("la bóveda está bloqueada"))
         self.last_activity = time.monotonic()
         return self._master
 
@@ -200,7 +201,7 @@ class Vault:
             try:
                 cb(what)
             except Exception:
-                logger.exception("Error notificando la bóveda")
+                logger.exception(tr("Error notificando la bóveda"))
 
     @property
     def quota(self) -> int:
@@ -213,9 +214,9 @@ class Vault:
 
     def create(self, passphrase: str, quota: int) -> None:
         if self.exists():
-            raise VaultError("ya existe una bóveda en esa carpeta")
+            raise VaultError(tr("ya existe una bóveda en esa carpeta"))
         if len(passphrase) < 8:
-            raise VaultError("la contraseña debe tener al menos 8 caracteres")
+            raise VaultError(tr("la contraseña debe tener al menos 8 caracteres"))
         quota = max(MIN_QUOTA, int(quota))
         self._check_disk(quota)
         self.path.mkdir(parents=True, exist_ok=True)
@@ -242,7 +243,7 @@ class Vault:
 
     def unlock(self, passphrase: str) -> None:
         if not self.exists():
-            raise VaultError("no hay bóveda")
+            raise VaultError(tr("no hay bóveda"))
         header = self._header()
         kdf = header["kdf"]
         key = _kdf(passphrase, unb64(kdf["salt"]), kdf)
@@ -250,7 +251,7 @@ class Vault:
         try:
             master = ChaCha20Poly1305(key).decrypt(blob[:12], blob[12:], b"katphi-vault-master")
         except Exception:
-            raise VaultError("contraseña incorrecta") from None
+            raise VaultError(tr("contraseña incorrecta")) from None
         with self._lock:
             self._master = master
             self._load_index()
@@ -273,7 +274,7 @@ class Vault:
 
     def change_passphrase(self, old: str, new: str) -> None:
         if len(new) < 8:
-            raise VaultError("la contraseña debe tener al menos 8 caracteres")
+            raise VaultError(tr("la contraseña debe tener al menos 8 caracteres"))
         header = self._header()
         kdf = header["kdf"]
         key = _kdf(old, unb64(kdf["salt"]), kdf)
@@ -281,7 +282,7 @@ class Vault:
         try:
             master = ChaCha20Poly1305(key).decrypt(blob[:12], blob[12:], b"katphi-vault-master")
         except Exception:
-            raise VaultError("contraseña actual incorrecta") from None
+            raise VaultError(tr("contraseña actual incorrecta")) from None
         self._write_header(self._wrap(master, new, {k: v for k, v in header.items()
                                                     if k not in ("kdf", "master")}))
 
@@ -289,7 +290,7 @@ class Vault:
         self._require()
         quota = max(MIN_QUOTA, int(quota))
         if quota < self.usage():
-            raise QuotaExceeded("la bóveda ya ocupa más que ese tamaño")
+            raise QuotaExceeded(tr("la bóveda ya ocupa más que ese tamaño"))
         if quota > self.quota:
             self._check_disk(quota - self.usage())
         header = self._header()
@@ -303,8 +304,7 @@ class Vault:
             probe = probe.parent
         free = shutil.disk_usage(probe).free
         if needed > free:
-            raise QuotaExceeded(f"no hay espacio libre suficiente en el disco "
-                                f"({free // (1024 ** 2)} MB libres)")
+            raise QuotaExceeded(tr("no hay espacio libre suficiente en el disco ({value} MB libres)", value=free // (1024 ** 2)))
 
     # ── Índice ───────────────────────────────────────────────────────────
 
@@ -320,7 +320,7 @@ class Vault:
         try:
             data = ChaCha20Poly1305(self._index_key()).decrypt(blob[:12], blob[12:], b"index")
         except Exception:
-            raise VaultError("el índice de la bóveda está dañado") from None
+            raise VaultError(tr("el índice de la bóveda está dañado")) from None
         self._index = json.loads(data.decode("utf-8"))
 
     def _save_index(self) -> None:
@@ -353,8 +353,7 @@ class Vault:
     def _reserve(self, nbytes: int) -> None:
         if nbytes > self.free_space():
             raise QuotaExceeded(
-                f"no cabe en la bóveda: faltan {(nbytes - self.free_space()) // (1024 ** 2) + 1} MB "
-                "(amplía su tamaño en Ajustes)")
+                tr("no cabe en la bóveda: faltan {value} MB (amplía su tamaño en Ajustes)", value=(nbytes - self.free_space()) // (1024 ** 2) + 1))
         self._reserved += nbytes
 
     def info(self) -> dict:
@@ -398,7 +397,7 @@ class Vault:
                     progress(written)
         if written != size:
             tmp.unlink()
-            raise VaultError("el archivo cambió mientras se importaba")
+            raise VaultError(tr("el archivo cambió mientras se importaba"))
         os.replace(tmp, path)
         return h.hexdigest()
 
@@ -406,7 +405,7 @@ class Vault:
         f = self._get(fid)
         n = chunk_count(f.size)
         if not 0 <= index < n:
-            raise VaultError("bloque fuera de rango")
+            raise VaultError(tr("bloque fuera de rango"))
         with open(self._object_path(fid), "rb") as fh:
             fh.seek(index * ENC_CHUNK)
             ct = fh.read(ENC_CHUNK)
@@ -414,7 +413,7 @@ class Vault:
             return ChaCha20Poly1305(self._file_key(fid)).decrypt(
                 _chunk_nonce(index, index == n - 1), ct, fid.encode())
         except Exception:
-            raise VaultError(f"el archivo {f.name} está dañado (bloque {index})") from None
+            raise VaultError(tr("el archivo {name} está dañado (bloque {index})", name=f.name, index=index)) from None
 
     def iter_chunks(self, fid: str) -> Iterator[bytes]:
         f = self._get(fid)
@@ -427,7 +426,7 @@ class Vault:
         self._require()
         d = self._index["files"].get(fid)
         if d is None:
-            raise VaultError("el archivo no existe")
+            raise VaultError(tr("el archivo no existe"))
         return VaultFile.from_dict(d)
 
     def get(self, fid: str) -> VaultFile:
@@ -517,7 +516,7 @@ class Vault:
                 out.write(data)
         if f.sha256 and h.hexdigest() != f.sha256:
             tmp.unlink()
-            raise VaultError("el contenido no coincide con su huella")
+            raise VaultError(tr("el contenido no coincide con su huella"))
         os.replace(tmp, dest_path)
         return str(dest_path)
 
@@ -558,7 +557,7 @@ class Vault:
         f = self._get(fid)
         name = name.strip().replace("/", "_")[:200]
         if not name:
-            raise VaultError("nombre vacío")
+            raise VaultError(tr("nombre vacío"))
         with self._lock:
             d = self._index["files"][fid]
             d["name"] = self._unique_name(f.folder, name, exclude=fid)
@@ -601,7 +600,7 @@ class Vault:
         self._require()
         folder = norm_folder(folder)
         if folder == "/":
-            raise VaultError("no se puede borrar la carpeta raíz")
+            raise VaultError(tr("no se puede borrar la carpeta raíz"))
         inside = [k for k, f in self._index["files"].items()
                   if f["folder"] == folder or f["folder"].startswith(folder + "/")]
         for fid in inside:
@@ -616,7 +615,7 @@ class Vault:
         self._require()
         folder = norm_folder(folder)
         if folder == "/":
-            raise VaultError("no se puede renombrar la raíz")
+            raise VaultError(tr("no se puede renombrar la raíz"))
         parent = folder.rsplit("/", 1)[0] or "/"
         target = norm_folder(parent + "/" + new_name.replace("/", "_"))
         with self._lock:
@@ -680,7 +679,7 @@ class Vault:
                 h.update(key.decrypt(_chunk_nonce(i, i == n - 1), ct, inc.fid.encode()))
         if inc.sha256 and h.hexdigest() != inc.sha256:
             self._abort_incoming(inc)
-            raise VaultError("el archivo recibido no coincide con su huella")
+            raise VaultError(tr("el archivo recibido no coincide con su huella"))
         target = self._object_path(inc.fid)
         target.parent.mkdir(parents=True, exist_ok=True)
         os.replace(inc.path, target)

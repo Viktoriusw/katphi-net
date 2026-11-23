@@ -6,6 +6,7 @@ reenviarlo: un nodo intermedio no puede alterar ni inventar vídeo.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import hashlib
 import struct
 from dataclasses import dataclass
@@ -52,7 +53,7 @@ class Piece:
         info = PieceInfo(int(h["pn"]), int(h["seg"]), int(h["part"]), int(h["fl"]),
                          int(h["dts"]), int(h["dur"]), int(h["iv"]))
         if info.pn < 0 or info.dur < 0 or info.dur > 60000:
-            raise ValueError("trozo no válido")
+            raise ValueError(tr("trozo no válido"))
         return cls(info, data, unb64(h["sig"]))
 
 

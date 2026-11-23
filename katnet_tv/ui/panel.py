@@ -3,6 +3,7 @@ Páginas de Katphi TV: Salas · Emitir. Red y Ajustes son comunes (katnet.ui.net
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import html
 import logging
 from typing import Callable, Optional
@@ -24,12 +25,12 @@ from ..core.directory import CATEGORIES
 logger = logging.getLogger(__name__)
 
 OBS_HELP = (
-    "<b>En OBS</b>: Ajustes → Emisión → Servicio <i>Personalizado</i>. Pega el servidor y "
+    tr("<b>En OBS</b>: Ajustes → Emisión → Servicio <i>Personalizado</i>. Pega el servidor y "
     "la clave de abajo.<br>"
     "Ajustes → Salida (modo avanzado): <b>intervalo de fotogramas clave 2 s</b>, control de "
     "tasa CBR y un bitrate que tu subida aguante con margen (p. ej. 2500–4500 kbps para 720p). "
     "Codificador x264 con <i>tune zerolatency</i> o el de tu tarjeta gráfica (H.264, HEVC o AV1).<br>"
-    "La clave solo autoriza a OBS ante Katphi TV: nunca sale de tu equipo."
+    "La clave solo autoriza a OBS ante Katphi TV: nunca sale de tu equipo.")
 )
 
 def _scroll(widget: QWidget) -> QScrollArea:
@@ -43,11 +44,11 @@ def _scroll(widget: QWidget) -> QScrollArea:
 class RoomDialog(QDialog):
     def __init__(self, parent=None, room: Optional[dict] = None):
         super().__init__(parent)
-        self.setWindowTitle("Editar sala" if room else "Nueva sala")
+        self.setWindowTitle(tr("Editar sala") if room else tr("Nueva sala"))
         form = QFormLayout(self)
         self.title = QLineEdit((room or {}).get("title", ""))
         self.title.setMaxLength(120)
-        self.title.setPlaceholderText("De qué va tu directo")
+        self.title.setPlaceholderText(tr("De qué va tu directo"))
         self.category = QComboBox()
         for cat in CATEGORIES:
             self.category.addItem(CATEGORY_LABELS.get(cat, cat), cat)
@@ -56,13 +57,13 @@ class RoomDialog(QDialog):
         self.lang = QLineEdit((room or {}).get("lang", "es"))
         self.lang.setMaxLength(8)
         self.tags = QLineEdit(", ".join((room or {}).get("tags", [])))
-        self.tags.setPlaceholderText("etiquetas separadas por comas")
-        self.nsfw = QCheckBox("Contenido para adultos (+18)")
+        self.tags.setPlaceholderText(tr("etiquetas separadas por comas"))
+        self.nsfw = QCheckBox(tr("Contenido para adultos (+18)"))
         self.nsfw.setChecked(bool((room or {}).get("nsfw")))
-        form.addRow("Título", self.title)
-        form.addRow("Categoría", self.category)
-        form.addRow("Idioma", self.lang)
-        form.addRow("Etiquetas", self.tags)
+        form.addRow(tr("Título"), self.title)
+        form.addRow(tr("Categoría"), self.category)
+        form.addRow(tr("Idioma"), self.lang)
+        form.addRow(tr("Etiquetas"), self.tags)
         form.addRow("", self.nsfw)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self._accept)
@@ -93,7 +94,7 @@ class KatphiTVPanel(KatphiPanelBase):
         self.open_player = open_player
         self._rooms: list = []
         self._own: list = []
-        super().__init__(title="Katphi TV", parent=parent)
+        super().__init__(title=tr("Katphi TV"), parent=parent)
         self.setMinimumWidth(360)
         bridge.rooms_changed.connect(self._on_rooms)
         bridge.status_changed.connect(self._on_status)
@@ -104,7 +105,7 @@ class KatphiTVPanel(KatphiPanelBase):
             self._on_started()
 
     def get_tab_definitions(self):
-        tabs = {"rooms": (self._tab_rooms, "Salas"), "broadcast": (self._tab_broadcast, "Emitir")}
+        tabs = {"rooms": (self._tab_rooms, tr("Salas")), "broadcast": (self._tab_broadcast, tr("Emitir"))}
         return [tabs[s] for s in self.sections]
 
     def post_setup_ui(self):
@@ -131,17 +132,17 @@ class KatphiTVPanel(KatphiPanelBase):
         v.setContentsMargins(10, 10, 10, 10)
         row = QHBoxLayout()
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Buscar salas…")
+        self.search.setPlaceholderText(tr("Buscar salas…"))
         self.search.textChanged.connect(self._render_rooms)
         self.cat_filter = QComboBox()
-        self.cat_filter.addItem("Todas", "")
+        self.cat_filter.addItem(tr("Todas"), "")
         for cat in CATEGORIES:
             self.cat_filter.addItem(CATEGORY_LABELS.get(cat, cat), cat)
         self.cat_filter.currentIndexChanged.connect(self._render_rooms)
         row.addWidget(self.search, 1)
         row.addWidget(self.cat_filter)
         v.addLayout(row)
-        self.rooms_info = self._muted("Conectando con la red P2P…")
+        self.rooms_info = self._muted(tr("Conectando con la red P2P…"))
         v.addWidget(self.rooms_info)
         self.rooms_list = QListWidget()
         self.rooms_list.setWordWrap(True)
@@ -150,15 +151,15 @@ class KatphiTVPanel(KatphiPanelBase):
         self.rooms_list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.rooms_list.customContextMenuRequested.connect(self._rooms_menu)
         v.addWidget(self.rooms_list, 1)
-        watch = QPushButton("Ver sala")
+        watch = QPushButton(tr("Ver sala"))
         watch.setProperty("role", "primary")
         watch.clicked.connect(lambda: self._watch_item(self.rooms_list.currentItem()))
         v.addWidget(watch)
-        g = QGroupBox("Entrar por ID o enlace")
+        g = QGroupBox(tr("Entrar por ID o enlace"))
         gv = QHBoxLayout(g)
         self.room_id_input = QLineEdit()
-        self.room_id_input.setPlaceholderText("ID de la sala o enlace ktv1/…")
-        go = QPushButton("Entrar")
+        self.room_id_input.setPlaceholderText(tr("ID de la sala o enlace ktv1/…"))
+        go = QPushButton(tr("Entrar"))
         go.clicked.connect(self._watch_by_id)
         self.room_id_input.returnPressed.connect(self._watch_by_id)
         gv.addWidget(self.room_id_input, 1)
@@ -189,27 +190,25 @@ class KatphiTVPanel(KatphiPanelBase):
             for rend in r.get("renditions", []):
                 if rend.get("r") == "src" and rend.get("h"):
                     res = f" · {rend['h']}p"
-            low = " · calidad baja" if any(x.get("r") == "low" for x in r.get("renditions", [])) else ""
-            line2 = (f"{r.get('streamer') or 'anónimo'} · {CATEGORY_LABELS.get(r.get('category'), 'Otros')}"
-                     f" · {r.get('viewers', 0)} espectadores{res}{low}"
-                     f" · {fmt_duration(r.get('started'))}")
+            low = tr(" · calidad baja") if any(x.get("r") == "low" for x in r.get("renditions", [])) else ""
+            line2 = (tr("{value} · {value2} · {value3} espectadores{res}{low} · {value4}", value=r.get('streamer') or tr('anónimo'), value2=CATEGORY_LABELS.get(r.get('category'), tr('Otros')), value3=r.get('viewers', 0), res=res, low=low, value4=fmt_duration(r.get('started'))))
             c = self.get_theme_colors()
             item = QListWidgetItem(icons.icon("user" if r.get("own") else "broadcast",
                                               c["accent"], 20), f"{r.get('title', '')}\n{line2}")
             item.setData(Qt.UserRole, r)
-            item.setToolTip(f"ID: {r['room_id']}")
+            item.setToolTip(tr("ID: {value}", value=r['room_id']))
             self.rooms_list.addItem(item)
             if r["room_id"] == current_id:
                 self.rooms_list.setCurrentItem(item)
             shown += 1
         total = len(self._rooms)
         if not self.bridge.ready:
-            self.rooms_info.setText("Conectando con la red P2P…")
+            self.rooms_info.setText(tr("Conectando con la red P2P…"))
         elif total == 0:
-            self.rooms_info.setText("No hay salas en directo ahora mismo (o aún no se ha "
-                                    "encontrado ningún nodo de la red).")
+            self.rooms_info.setText(tr("No hay salas en directo ahora mismo (o aún no se ha "
+                                    "encontrado ningún nodo de la red)."))
         else:
-            self.rooms_info.setText(f"{total} salas en directo" + (f" · {shown} mostradas" if shown != total else ""))
+            self.rooms_info.setText(tr("{total} salas en directo", total=total) + (tr(" · {shown} mostradas", shown=shown) if shown != total else ""))
 
     def _watch_item(self, item) -> None:
         if item is None:
@@ -223,7 +222,7 @@ class KatphiTVPanel(KatphiPanelBase):
         if not text:
             return
         if text.startswith("ktv1/"):
-            self.rooms_info.setText("Conectando con quien compartió el enlace…")
+            self.rooms_info.setText(tr("Conectando con quien compartió el enlace…"))
             self.bridge.call("join_room_link", text, on_done=self._joined_link,
                              on_error=lambda e: (self.rooms_info.setText(""), self._show_error(e)))
             return
@@ -231,14 +230,14 @@ class KatphiTVPanel(KatphiPanelBase):
             from katnet.identity import b32, parse_key
             rid = b32(parse_key(text))
         except ValueError:
-            QMessageBox.warning(self, "Katphi TV", "Ese ID de sala no es válido.")
+            QMessageBox.warning(self, tr("Katphi TV"), tr("Ese ID de sala no es válido."))
             return
         self.open_player(rid, "", rid in {r["room_id"] for r in self._own})
 
     def _joined_link(self, info: dict) -> None:
         self.room_id_input.clear()
         if not info.get("found"):
-            self.rooms_info.setText("Conectado, pero esa sala no está en directo ahora mismo.")
+            self.rooms_info.setText(tr("Conectado, pero esa sala no está en directo ahora mismo."))
             return
         self.rooms_info.setText("")
         self.open_player(info["room_id"], info.get("title", ""),
@@ -264,16 +263,16 @@ class KatphiTVPanel(KatphiPanelBase):
             return
         r = item.data(Qt.UserRole)
         menu = QMenu(self)
-        menu.addAction("Ver", lambda: self._watch_item(item))
-        menu.addAction("Copiar ID de la sala", lambda: QGuiApplication.clipboard().setText(r["room_id"]))
+        menu.addAction(tr("Ver"), lambda: self._watch_item(item))
+        menu.addAction(tr("Copiar ID de la sala"), lambda: QGuiApplication.clipboard().setText(r["room_id"]))
         if not r.get("own"):
             menu.addSeparator()
-            menu.addAction("Bloquear esta sala", lambda: self._block_room(r))
+            menu.addAction(tr("Bloquear esta sala"), lambda: self._block_room(r))
         menu.exec(self.rooms_list.mapToGlobal(pos))
 
     def _block_room(self, r: dict) -> None:
-        if QMessageBox.question(self, "Katphi TV",
-                                f"¿Bloquear «{r.get('title')}»? No la verás ni la reenviarás a otros nodos.") \
+        if QMessageBox.question(self, tr("Katphi TV"),
+                                tr("¿Bloquear «{value}»? No la verás ni la reenviarás a otros nodos.", value=r.get('title'))) \
                 == QMessageBox.Yes:
             self.bridge.call("blocklist_room", r["room_id"])
 
@@ -286,11 +285,11 @@ class KatphiTVPanel(KatphiPanelBase):
         row = QHBoxLayout()
         self.own_box = QComboBox()
         self.own_box.currentIndexChanged.connect(self._render_own)
-        new = QPushButton("Nueva")
+        new = QPushButton(tr("Nueva"))
         new.clicked.connect(self._new_room)
-        edit = QPushButton("Editar")
+        edit = QPushButton(tr("Editar"))
         edit.clicked.connect(self._edit_room)
-        delete = QPushButton("Borrar")
+        delete = QPushButton(tr("Borrar"))
         delete.clicked.connect(self._delete_room)
         row.addWidget(self.own_box, 1)
         row.addWidget(new)
@@ -301,35 +300,35 @@ class KatphiTVPanel(KatphiPanelBase):
         self.own_id.setTextInteractionFlags(Qt.TextSelectableByMouse)
         v.addWidget(self.own_id)
 
-        g = QGroupBox("OBS")
+        g = QGroupBox(tr("OBS"))
         f = QFormLayout(g)
         self.rtmp_url = QLineEdit()
         self.rtmp_url.setReadOnly(True)
-        copy_url = QPushButton("Copiar")
+        copy_url = QPushButton(tr("Copiar"))
         copy_url.clicked.connect(lambda: QGuiApplication.clipboard().setText(self.rtmp_url.text()))
         r1 = QHBoxLayout()
         r1.addWidget(self.rtmp_url, 1)
         r1.addWidget(copy_url)
-        f.addRow("Servidor", r1)
+        f.addRow(tr("Servidor"), r1)
         self.stream_key = QLineEdit()
         self.stream_key.setReadOnly(True)
         self.stream_key.setEchoMode(QLineEdit.Password)
-        show = QPushButton("Ver")
+        show = QPushButton(tr("Ver"))
         show.setCheckable(True)
         show.toggled.connect(lambda on: self.stream_key.setEchoMode(QLineEdit.Normal if on else QLineEdit.Password))
-        copy_key = QPushButton("Copiar")
+        copy_key = QPushButton(tr("Copiar"))
         copy_key.clicked.connect(lambda: QGuiApplication.clipboard().setText(self.stream_key.text()))
         r2 = QHBoxLayout()
         r2.addWidget(self.stream_key, 1)
         r2.addWidget(show)
         r2.addWidget(copy_key)
-        f.addRow("Clave", r2)
-        regen = QPushButton("Generar clave nueva")
+        f.addRow(tr("Clave"), r2)
+        regen = QPushButton(tr("Generar clave nueva"))
         regen.clicked.connect(self._regen_key)
         f.addRow("", regen)
         v.addWidget(g)
 
-        self.bc_button = QPushButton("Empezar a emitir")
+        self.bc_button = QPushButton(tr("Empezar a emitir"))
         self.bc_button.setProperty("role", "primary")
         self.bc_button.clicked.connect(self._toggle_broadcast)
         v.addWidget(self.bc_button)
@@ -338,21 +337,21 @@ class KatphiTVPanel(KatphiPanelBase):
         v.addWidget(self.bc_state)
         self.bc_stats = self._muted("")
         v.addWidget(self.bc_stats)
-        self.preview_btn = QPushButton("Ver mi emisión")
+        self.preview_btn = QPushButton(tr("Ver mi emisión"))
         self.preview_btn.clicked.connect(self._preview)
         v.addWidget(self.preview_btn)
 
-        g = QGroupBox("Invitar a espectadores")
+        g = QGroupBox(tr("Invitar a espectadores"))
         gl = QVBoxLayout(g)
         gl.addWidget(self._muted(
-            "Comparte este enlace: quien lo pegue en Salas, «Entrar por ID o enlace», se conecta "
+            tr("Comparte este enlace: quien lo pegue en Salas, «Entrar por ID o enlace», se conecta "
             "directamente contigo y ve la sala aunque todavía no esté conectado a la red. "
-            "Cambia en cada sesión, salvo con «Dirección fija» en Ajustes."))
+            "Cambia en cada sesión, salvo con «Dirección fija» en Ajustes.")))
         lr = QHBoxLayout()
         self.share_link = QLineEdit()
         self.share_link.setReadOnly(True)
-        self.share_link.setPlaceholderText("Disponible cuando Tor esté conectado")
-        copy_link = QPushButton("Copiar enlace")
+        self.share_link.setPlaceholderText(tr("Disponible cuando Tor esté conectado"))
+        copy_link = QPushButton(tr("Copiar enlace"))
         copy_link.clicked.connect(self._copy_link)
         lr.addWidget(self.share_link, 1)
         lr.addWidget(copy_link)
@@ -404,46 +403,46 @@ class KatphiTVPanel(KatphiPanelBase):
             self._update_link()
         self.rtmp_url.setText(st.get("rtmp_url", ""))
         if r is None:
-            self.own_id.setText("Crea una sala para emitir.")
+            self.own_id.setText(tr("Crea una sala para emitir."))
             self.stream_key.setText("")
             self.bc_button.setEnabled(False)
             self.preview_btn.setEnabled(False)
             self.bc_state.setText("")
             self.bc_stats.setText("")
             return
-        self.own_id.setText(f"ID de la sala: {r['room_id']}")
+        self.own_id.setText(tr("ID de la sala: {value}", value=r['room_id']))
         self.stream_key.setText(r.get("stream_key", ""))
         self.bc_button.setEnabled(True)
         bc = (st.get("broadcasts") or {}).get(r["room_id"]) or r.get("broadcast")
         armed = r.get("armed") or bool(bc)
-        self.bc_button.setText("Dejar de emitir" if armed else "Empezar a emitir")
+        self.bc_button.setText(tr("Dejar de emitir") if armed else tr("Empezar a emitir"))
         self.bc_button.setProperty("role", "danger" if armed else "primary")
         self.bc_button.style().unpolish(self.bc_button)
         self.bc_button.style().polish(self.bc_button)
         self.preview_btn.setEnabled(bool(bc and bc.get("state") == "live"))
         if not bc:
-            self.bc_state.setText("Sala preparada. Pulsa «Empezar a emitir» y después inicia la emisión en OBS.")
+            self.bc_state.setText(tr("Sala preparada. Pulsa «Empezar a emitir» y después inicia la emisión en OBS."))
             self.bc_stats.setText("")
             return
         state = bc.get("state")
         if bc.get("notice"):
             warn = self.get_theme_colors()["error"]
-            self.bc_state.setText(f"<span style='color:{warn}'>{html.escape(bc['notice'])}</span>")
+            self.bc_state.setText(tr("<span style='color:{warn}'>{value}</span>", warn=warn, value=html.escape(bc['notice'])))
         elif state == "live":
             err = self.get_theme_colors()["error"]
-            self.bc_state.setText(f"<b style='color:{err}'>EN DIRECTO</b> · {fmt_duration(bc.get('started'))}"
-                                  + ("" if bc.get("obs_connected") else " · OBS desconectado, esperando…"))
+            self.bc_state.setText(tr("<b style='color:{err}'>EN DIRECTO</b> · {value}", err=err, value=fmt_duration(bc.get('started')))
+                                  + ("" if bc.get("obs_connected") else tr(" · OBS desconectado, esperando…")))
         elif bc.get("obs_connected"):
-            self.bc_state.setText("OBS conectado, preparando el vídeo…")
+            self.bc_state.setText(tr("OBS conectado, preparando el vídeo…"))
         else:
-            self.bc_state.setText("Esperando a OBS… Inicia la emisión en OBS con el servidor y la clave de arriba.")
+            self.bc_state.setText(tr("Esperando a OBS… Inicia la emisión en OBS con el servidor y la clave de arriba."))
         sw = bc.get("swarm") or {}
         rends = ", ".join(f"{x.get('r')} {x.get('h') or ''}p {fmt_kbps(x.get('kbps'))}"
                           for x in bc.get("renditions", []))
-        parts = [f"{bc.get('viewers', 0)} espectadores"]
+        parts = [tr("{value} espectadores", value=bc.get('viewers', 0))]
         if sw:
-            parts.append(f"{sw.get('neighbours', 0)} vecinos directos")
-            parts.append(f"subida {fmt_kbps(sw.get('tx_kbps'))}")
+            parts.append(tr("{value} vecinos directos", value=sw.get('neighbours', 0)))
+            parts.append(tr("subida {value}", value=fmt_kbps(sw.get('tx_kbps'))))
         if rends:
             parts.append(rends)
         self.bc_stats.setText(" · ".join(parts))
@@ -469,8 +468,8 @@ class KatphiTVPanel(KatphiPanelBase):
         r = self._selected_own()
         if r is None:
             return
-        if QMessageBox.question(self, "Katphi TV",
-                                f"¿Borrar la sala «{r['title']}»? Se pierde su ID para siempre.") \
+        if QMessageBox.question(self, tr("Katphi TV"),
+                                tr("¿Borrar la sala «{value}»? Se pierde su ID para siempre.", value=r['title'])) \
                 == QMessageBox.Yes:
             self.bridge.call("delete_room", r["room_id"], on_done=lambda _r: self._refresh_own())
 
@@ -478,8 +477,8 @@ class KatphiTVPanel(KatphiPanelBase):
         r = self._selected_own()
         if r is None:
             return
-        if QMessageBox.question(self, "Katphi TV",
-                                "¿Generar una clave nueva? Tendrás que pegarla otra vez en OBS.") \
+        if QMessageBox.question(self, tr("Katphi TV"),
+                                tr("¿Generar una clave nueva? Tendrás que pegarla otra vez en OBS.")) \
                 == QMessageBox.Yes:
             self.bridge.call("regenerate_stream_key", r["room_id"], on_done=lambda _k: self._refresh_own())
 
@@ -509,21 +508,20 @@ class KatphiTVPanel(KatphiPanelBase):
             st = self.bridge.last_status or {}
             tor = st.get("tor")
             if tor and tor.get("state") == "error":
-                self.rooms_info.setText(f"No se puede conectar a Tor: {esc(tor.get('error'))}\n"
-                                        f"{esc(tor.get('help', ''))}")
+                self.rooms_info.setText(tr("No se puede conectar a Tor: {value}\n{value2}", value=esc(tor.get('error')), value2=esc(tor.get('help', ''))))
                 return
             if tor and tor.get("state") != "ready":
-                self.rooms_info.setText(tor_text(tor) + " (puede tardar un minuto)")
+                self.rooms_info.setText(tor_text(tor) + tr(" (puede tardar un minuto)"))
                 return
             n = st.get("connections", 0)
             if n == 0:
                 self.rooms_info.setText(
-                    "No estás conectado con ningún otro nodo, así que no se ven salas. Pega aquí "
+                    tr("No estás conectado con ningún otro nodo, así que no se ven salas. Pega aquí "
                     "abajo el enlace de una sala que te hayan pasado, o conecta con otro usuario "
-                    "desde la página Red (su dirección de nodo)."
+                    "desde la página Red (su dirección de nodo).")
                     if not st.get("bootstrap_count") else
-                    "Buscando nodos de la red P2P… Si tarda, revisa los nodos de arranque en "
-                    "Ajustes o conecta con otro usuario desde la página Red.")
+                    tr("Buscando nodos de la red P2P… Si tarda, revisa los nodos de arranque en "
+                    "Ajustes o conecta con otro usuario desde la página Red."))
 
     def _on_started(self) -> None:
         self._refresh_own()
@@ -531,7 +529,7 @@ class KatphiTVPanel(KatphiPanelBase):
 
     def _on_failed(self, error: str) -> None:
         if hasattr(self, "rooms_info"):
-            self.rooms_info.setText(f"No se pudo arrancar Katphi Net: {esc(error)}")
+            self.rooms_info.setText(tr("No se pudo arrancar Katphi Net: {value}", value=esc(error)))
 
     def _show_error(self, err) -> None:
-        QMessageBox.warning(self, "Katphi TV", str(err))
+        QMessageBox.warning(self, tr("Katphi TV"), str(err))

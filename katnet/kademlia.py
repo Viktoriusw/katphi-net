@@ -15,6 +15,7 @@ Distancia XOR sobre SHA-256 del ID de nodo, k=20, α=3.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import asyncio
 import collections
 import json
@@ -158,7 +159,7 @@ class DHT:
     def _key(self, header: dict) -> bytes:
         key = unb64(header.get("key", ""))
         if len(key) != 32:
-            raise ValueError("clave no válida")
+            raise ValueError(tr("clave no válida"))
         return key
 
     async def _on_find_node(self, conn, header, payload):
@@ -242,7 +243,7 @@ class DHT:
             conn = await self.host.connect(peer_id, timeout=t)
             return await conn.request(header, timeout=t)
         except Exception as e:
-            logger.debug("Consulta DHT a %s fallida: %s", b64(peer_id)[:8], e)
+            logger.debug(tr("Consulta DHT a %s fallida: %s"), b64(peer_id)[:8], e)
             if self.host.get(peer_id) is None:
                 self.table.remove(peer_id)
             return None
@@ -321,7 +322,7 @@ class DHT:
 
     async def put(self, key: bytes, record: dict) -> int:
         if not self._validate(key, record):
-            raise ValueError("registro no válido")
+            raise ValueError(tr("registro no válido"))
         self._store_record(key, record)
         body = json.dumps(record).encode()
         closest = await self.find_node(key)

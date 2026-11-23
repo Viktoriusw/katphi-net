@@ -6,16 +6,19 @@ Katphi TV, Chat y Files son gratis. Con Plus se desbloquean funciones extra
 sabe si la cuenta tiene la licencia ``katphi_net_plus`` y se lo pasa al nodo
 (``NetNode.set_plus``); cada módulo aplica sus límites en ``on_plus``.
 
-Mientras no haya tickets firmados por el servidor, el límite lo aplica el
-propio cliente (igual que el resto de licencias del navegador).
+Para que los demás lo comprueben, el servidor de Katphi firma "a ciegas" un
+ticket para cada clave propia (la de usuario y la de cada sala de TV; ver
+plus_ticket.py). Los clientes oficiales rechazan los grupos privados, los
+archivos de más de 100 MB y las emisiones de más de 720p que no lo lleven.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 LICENSE_ID = "katphi_net_plus"
 NAME = "Katphi Net Plus"
-PRICE = "5 € al mes"
+PRICE = tr("5 € al mes")
 # Dónde se contrata (se muestra junto a cada límite)
-WHERE = "Se contrata en katphi.com, en el panel de tu cuenta (Tu plan)."
+WHERE = tr("Se contrata en katphi.com, en el panel de tu cuenta (Tu plan).")
 
 # Sin Plus
 FREE_MAX_FILE_BYTES = 100 * 1024 * 1024      # archivo más grande que se puede enviar
@@ -27,6 +30,16 @@ class PlusRequired(PermissionError):
 
     def __init__(self, what: str):
         super().__init__(f"{what} necesita {NAME}. {WHERE}")
+        self.what = what
+
+
+class PlusUnverified(PlusRequired):
+    """Hay Plus en la cuenta, pero todavía no hay ticket firmado para esta clave:
+    los demás nodos no lo aceptarían."""
+
+    def __init__(self, what: str):
+        PermissionError.__init__(
+            self, tr("{what}: {NAME} está activo, pero aún no se ha verificado con el servidor de Katphi. Espera un minuto (con la sesión iniciada en el navegador) y vuelve a intentarlo.", what=what, NAME=NAME))
         self.what = what
 
 

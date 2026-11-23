@@ -12,6 +12,7 @@ Para mostrarlas se codifican en base32 sin relleno y en minúsculas.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import base64
 import hashlib
 import os
@@ -60,7 +61,7 @@ def parse_key(text: str) -> bytes:
             continue
         if len(key) == KEY_LEN:
             return key
-    raise ValueError("ID no válido")
+    raise ValueError(tr("ID no válido"))
 
 
 def verify(public_key: bytes, signature: bytes, data: bytes) -> bool:

@@ -12,11 +12,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest  # noqa: E402
 
 from katnet.config import Settings  # noqa: E402
-from katnet.identity import KeyPair  # noqa: E402
+from katnet.identity import KeyPair, b64  # noqa: E402
 from katnet.plus import (FREE_MAX_BROADCAST_HEIGHT, FREE_MAX_FILE_BYTES,  # noqa: E402
-                         PlusRequired)
+                         PlusRequired, PlusUnverified)
 from katnet_tv.core.service import Broadcast, OwnedRoom  # noqa: E402
 from nodes import make_node  # noqa: E402
+from plus_tickets import TicketServer, install  # noqa: E402
 
 
 def settings(**kw):
@@ -48,7 +49,8 @@ def test_estado_plus_y_limites_por_modulo(tmp_path):
     assert files.files.max_share_size == FREE_MAX_FILE_BYTES
 
 
-def test_archivo_grande_necesita_plus(tmp_path):
+def test_archivo_grande_necesita_plus(tmp_path, monkeypatch):
+    server = install(monkeypatch, TicketServer())
     n = node(tmp_path)
     files = n.feature("files").files
     big = tmp_path / "grande.bin"
@@ -63,8 +65,12 @@ def test_archivo_grande_necesita_plus(tmp_path):
         assert "Katphi Net Plus" in str(e.value) and "100 MB" in str(e.value)
         assert (await files.offer_from_path(str(small)))["size"] == 4
         n.set_plus(True)
+        # Con Plus hace falta además el ticket firmado (si no, los demás la rechazarían)
+        with pytest.raises(PlusUnverified):
+            await files.offer_from_path(str(big))
+        n.add_plus_tickets({b64(n.user_key.public): server.issue(n.user_key.public)})
         offer = await files.offer_from_path(str(big))
-        assert offer["size"] == FREE_MAX_FILE_BYTES + 1
+        assert offer["size"] == FREE_MAX_FILE_BYTES + 1 and "plus" in offer
 
     asyncio.run(main())
 
@@ -74,11 +80,12 @@ class FakeTV:
 
     def __init__(self, plus):
         self.plus = plus
+        self.node = SimpleNamespace(plus=plus, plus_ticket=lambda key, at=None: None)
         self.events = []
         self.settings = SimpleNamespace(chunk_ms=1000, low_quality=False, low_quality_height=480,
                                         low_quality_kbps=900)
 
-    def max_broadcast_height(self):
+    def max_broadcast_height(self, room_key=None):
         return None if self.plus else FREE_MAX_BROADCAST_HEIGHT
 
     def emit(self, event, data):

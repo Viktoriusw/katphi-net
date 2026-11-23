@@ -8,6 +8,7 @@ Ajustes son comunes. Se reconstruye al instalar o quitar un plugin.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import logging
 from typing import Dict
 
@@ -28,9 +29,9 @@ def _search_page(bridge, win):
     return SearchPage(bridge, win)
 
 
-BASE_PAGES = [PageSpec("search", "search", "Buscador", _search_page, 50),
+BASE_PAGES = [PageSpec("search", "search", tr("Buscador"), _search_page, 50),
               PageSpec("network", "network", "Red", lambda bridge, win: NetworkPage(bridge), 900),
-              PageSpec("settings", "settings", "Ajustes", lambda bridge, win: SettingsPage(bridge), 1000)]
+              PageSpec("settings", "settings", tr("Ajustes"), lambda bridge, win: SettingsPage(bridge), 1000)]
 BASE_SECTIONS = [SectionSpec("general", GeneralSection, 0), SectionSpec("network", NetworkSection, 900)]
 
 
@@ -61,7 +62,7 @@ class KatphiNetWindow(QWidget):
         self.runtime = runtime
         self.bridge = runtime.bridge
         self.setObjectName("knRoot")
-        self.setWindowTitle("Katphi Net")
+        self.setWindowTitle(tr("Katphi Net"))
         self.resize(1180, 760)
         self.setMinimumSize(820, 540)
         root = QHBoxLayout(self)

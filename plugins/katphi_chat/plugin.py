@@ -54,13 +54,14 @@ if PLUGIN_DIR in sys.path:          # katnet_chat va dentro del plugin
 sys.path.insert(0, PLUGIN_DIR)
 
 from katnet.ui.plugin_support import KatnetPlugin  # noqa: E402
+from katnet._tr import tr  # noqa: E402  (después de elegir el núcleo katnet)
 from katnet.ui.runtime import PageSpec, RailSpec, SectionSpec  # noqa: E402,F401
 
 logger = logging.getLogger(__name__)
 if _katnet_version(os.path.dirname(os.path.dirname(os.path.abspath(sys.modules["katnet"].__file__)))) \
         < _katnet_version(PLUGIN_DIR):
-    logger.warning("Katphi Net: hay un núcleo katnet más antiguo cargado (%s); actualiza todos "
-                   "los plugins de Katphi Net", sys.modules["katnet"].__file__)
+    logger.warning(tr("Katphi Net: hay un núcleo katnet más antiguo cargado (%s); actualiza todos "
+                   "los plugins de Katphi Net"), sys.modules["katnet"].__file__)
 
 PLUGIN_ID = "katphi_chat"
 PLUGIN_VERSION = "1.2.0"
@@ -70,8 +71,8 @@ class KatphiChatPlugin(KatnetPlugin):
     PLUGIN_ID = PLUGIN_ID
     NAME = "Katphi Chat"
     VERSION = PLUGIN_VERSION
-    DESCRIPTION = "Mensajería cifrada P2P sobre Tor (chats, grupos, canales) y bóveda cifrada en tu disco."
-    TOOLTIP = "Katphi Chat: mensajes y bóveda cifrada"
+    DESCRIPTION = tr("Mensajería cifrada P2P sobre Tor (chats, grupos, canales) y bóveda cifrada en tu disco.")
+    TOOLTIP = tr("Katphi Chat: mensajes y bóveda cifrada")
     ICON_PATH = os.path.join(PLUGIN_DIR, "assets", "chat.svg")
     ICON = "assets/chat.svg"
     TAGS = ["chat", "p2p", "tor", "vault", "encryption"]
@@ -95,8 +96,8 @@ class KatphiChatPlugin(KatnetPlugin):
             from katnet_chat.ui.vaultpage import VaultPage
             return VaultGate(bridge, lambda: VaultPage(
                 bridge, send_to_chat=lambda fids: send_files_to_chat(win, bridge, fids)))
-        return [PageSpec("chat", "chat", "Mensajes", chat_page, 20),
-                PageSpec("vault", "vault", "Bóveda", vault_page, 30)]
+        return [PageSpec("chat", "chat", tr("Mensajes"), chat_page, 20),
+                PageSpec("vault", "vault", tr("Bóveda"), vault_page, 30)]
 
     def sections(self):
         from katnet_chat.ui.gate import VaultSection

@@ -7,6 +7,7 @@ mensajes, envío desde la bóveda y descargas guardadas cifradas en ella.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import asyncio
 import logging
 import os
@@ -24,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 def default_downloads_dir() -> Path:
     home = Path.home()
-    for name in ("Downloads", "Descargas"):
+    for name in ("Downloads", tr("Descargas")):
         if (home / name).is_dir():
             return home / name / "Katphi"
     if sys.platform.startswith("linux"):
@@ -42,6 +43,7 @@ class FilesFeature(Feature):
         super().attach(node)
         self.files = FileService(node.host, node.users, node.data_dir, self.downloads_dir)
         self.files.auto_download = max(0, int(node.settings.auto_download_mb)) * 1024 * 1024
+        self.files.plus_ticket = node.plus_ticket
         self.on_plus(node.plus)
         self.files.listeners.append(lambda ev, data: node.emit("net", {"event": ev, "data": data}))
         self._chat = None
@@ -138,10 +140,10 @@ class FilesFeature(Feature):
         """Ruta local de un archivo recibido (de la carpeta o descifrado de la bóveda)."""
         t = self.files.transfers.get(xfer)
         if t is None or t.r["state"] != "done":
-            raise ValueError("la descarga no ha terminado")
+            raise ValueError(tr("la descarga no ha terminado"))
         if t.r.get("target") == "vault":
             if not self.files.vault_ready:
-                raise VaultUnavailable("abre la bóveda para ver el archivo")
+                raise VaultUnavailable(tr("abre la bóveda para ver el archivo"))
             return await asyncio.get_running_loop().run_in_executor(
                 None, self.files.vault.open_temp, t.r["vault_id"])
         return t.r.get("path", "")

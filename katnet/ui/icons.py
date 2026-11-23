@@ -7,6 +7,7 @@ con el color nuevo.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 from typing import Dict, Tuple
 
 from PySide6.QtCore import QByteArray, QRectF, QSize, Qt

@@ -24,6 +24,7 @@ Diseño híbrido push-pull (al estilo CoolStreaming/PPLive):
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import asyncio
 import collections
 import logging
@@ -35,7 +36,7 @@ from katnet.host import Connection, Host, RequestError
 from katnet.identity import KeyPair, b64, dht_key, short_id, unb64
 from katnet.kademlia import DHT, decode_peer, encode_peer
 from katnet.ratelimit import RateMeter
-from ..media.validate import MediaRejected, validate_init, validate_piece
+from ..media.validate import MediaRejected, init_video_height, validate_init, validate_piece
 from .piece import InitRecord, Piece, swarm_id
 
 logger = logging.getLogger(__name__)
@@ -252,7 +253,7 @@ class Swarm:
         nbr = self.nbrs.get(conn.peer_id)
         if nbr is None:
             nbr = self.nbrs[conn.peer_id] = Neighbour(conn.peer_id)
-            logger.debug("[%s] vecino %s (dist %s)", self.sidh[:6], conn.short, dist)
+            logger.debug(tr("[%s] vecino %s (dist %s)"), self.sidh[:6], conn.short, dist)
         nbr.dist = dist if isinstance(dist, int) else NO_DIST
         nbr.caps = caps if isinstance(caps, dict) else {}
         conn.tags.add(self.tag)
@@ -330,7 +331,7 @@ class Swarm:
                                        "cap": self.my_caps()},
                                       timeout=10 * self.host.timeout_scale)
         except Exception as e:
-            logger.debug("[%s] no se pudo unir con %s: %s", self.sidh[:6], short_id(peer_id), e)
+            logger.debug(tr("[%s] no se pudo unir con %s: %s"), self.sidh[:6], short_id(peer_id), e)
             self.candidates[peer_id] = time.monotonic() + 30
             return False
         if self.closed:
@@ -528,10 +529,28 @@ class Swarm:
         if self.rejected is not None:
             return
         self.rejected = reason
-        logger.warning("[%s] sala rechazada: datos que no son vídeo (%s)", self.sidh[:6], reason)
+        logger.warning(tr("[%s] sala rechazada: datos que no son vídeo (%s)"), self.sidh[:6], reason)
         callback = self.service.on_media_rejected
         if callback is not None:
             callback(self, reason)
+
+    def _hd_ok(self, init_data: bytes) -> bool:
+        """Por encima de 720p, la sala tiene que llevar su ticket de Katphi Net Plus
+        en el anuncio. Si aún no se conoce el anuncio, se deja pasar."""
+        from katnet.plus import FREE_MAX_BROADCAST_HEIGHT
+        check = self.service.hd_allowed
+        if check is None or init_video_height(init_data) <= FREE_MAX_BROADCAST_HEIGHT:
+            return True
+        if check(self.room) is False:
+            from ..service import PLUS_HD_REASON
+            self.stats["bad"] += 1
+            if self.rejected is None:
+                self.rejected = PLUS_HD_REASON
+                logger.info(tr("[%s] sala rechazada: %s"), self.sidh[:6], PLUS_HD_REASON)
+                if self.service.on_media_rejected is not None:
+                    self.service.on_media_rejected(self, PLUS_HD_REASON)
+            return False
+        return True
 
     def _receive(self, piece: Piece, sender: Neighbour) -> None:
         if self.rejected is not None:
@@ -544,12 +563,12 @@ class Swarm:
             return
         if not piece.verify(self.room, self.sid):
             self.stats["bad"] += 1
-            logger.warning("[%s] trozo con firma no válida de %s: bloqueado",
+            logger.warning(tr("[%s] trozo con firma no válida de %s: bloqueado"),
                            self.sidh[:6], short_id(sender.peer_id))
             self.host.peerstore.ban(sender.peer_id, 3600)
             conn = self.host.get(sender.peer_id)
             if conn:
-                conn.close("trozo con firma no válida")
+                conn.close(tr("trozo con firma no válida"))
             return
         try:
             validate_piece(piece.data)
@@ -656,17 +675,19 @@ class Swarm:
                                          timeout=10 * self.host.timeout_scale)
             rec = InitRecord.from_header(h, data)
         except Exception as e:
-            logger.debug("[%s] init no disponible en %s: %s", self.sidh[:6], conn.short, e)
+            logger.debug(tr("[%s] init no disponible en %s: %s"), self.sidh[:6], conn.short, e)
             return
         if not rec.verify(self.room, self.sid):
-            logger.warning("[%s] init con firma no válida de %s", self.sidh[:6], conn.short)
+            logger.warning(tr("[%s] init con firma no válida de %s"), self.sidh[:6], conn.short)
             self.host.peerstore.ban(nbr.peer_id, 3600)
-            conn.close("init con firma no válida")
+            conn.close(tr("init con firma no válida"))
             return
         try:
             validate_init(rec.data, rec.codecs)
         except MediaRejected as e:
             self._reject_media(str(e))
+            return
+        if not self._hd_ok(rec.data):
             return
         self._store_init(rec)
 
@@ -740,7 +761,7 @@ class Swarm:
                                          timeout=REQ_TIMEOUT * self.host.timeout_scale)
             piece = Piece.from_header(h, data)
             if piece.pn != pn:
-                raise RequestError("trozo equivocado")
+                raise RequestError(tr("trozo equivocado"))
             nbr.fails = max(0, nbr.fails - 1)
             self._receive(piece, nbr)
         except RequestError as e:
@@ -754,7 +775,7 @@ class Swarm:
                 nbr.busy_until = time.monotonic() + 2.0
         except Exception as e:
             nbr.fails += 1
-            logger.debug("[%s] petición %s fallida: %s", self.sidh[:6], pn, e)
+            logger.debug(tr("[%s] petición %s fallida: %s"), self.sidh[:6], pn, e)
         finally:
             nbr.inflight = max(0, nbr.inflight - 1)
             if self.requests.get(pn) == nbr.peer_id:
@@ -773,7 +794,7 @@ class Swarm:
         try:
             await self.service.dht.provide(dht_key(self.sid))
         except Exception as e:
-            logger.debug("[%s] no se pudo anunciar en la DHT: %s", self.sidh[:6], e)
+            logger.debug(tr("[%s] no se pudo anunciar en la DHT: %s"), self.sidh[:6], e)
 
     async def _find_candidates(self) -> None:
         self._last_dht_lookup = time.monotonic()
@@ -797,7 +818,7 @@ class Swarm:
             except asyncio.CancelledError:
                 raise
             except Exception:
-                logger.exception("[%s] error manteniendo la malla", self.sidh[:6])
+                logger.exception(tr("[%s] error manteniendo la malla"), self.sidh[:6])
             tick += 1
             await asyncio.sleep(2 if len(self.nbrs) >= MIN_NBRS else 1)
 
@@ -923,6 +944,8 @@ class SwarmService:
         self.super_peer_mode = super_peer_mode      # auto | on | off
         self.swarms: Dict[str, Swarm] = {}
         self.on_media_rejected: Optional[Callable[[Swarm, str], None]] = None
+        # ¿Puede la sala emitir por encima de 720p? (TVFeature.room_hd_allowed)
+        self.hd_allowed: Optional[Callable[[bytes], Optional[bool]]] = None
         for t, fn in (("sw.join", self._on_join), ("sw.req", self._on_req),
                       ("sw.init", self._on_init), ("sw.push", self._on_push)):
             host.set_handler(t, fn)
@@ -976,7 +999,7 @@ class SwarmService:
     async def _on_join(self, conn, h, p):
         sw = self._swarm(h)
         if sw is None:
-            raise RequestError("no participo en esa sala")
+            raise RequestError(tr("no participo en esa sala"))
         return await sw.handle_join(conn, h)
 
     async def _on_req(self, conn, h, p):

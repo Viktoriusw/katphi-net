@@ -22,6 +22,7 @@ listo: su servidor no ve la IP del usuario.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import http.client
 import json
 import logging
@@ -68,22 +69,22 @@ def _socks_socket(socks: Tuple[str, int], host: str, port: int) -> socket.socket
         while len(data) < n:
             chunk = sock.recv(n - len(data))
             if not chunk:
-                raise ConnectionError("Tor cerró la conexión")
+                raise ConnectionError(tr("Tor cerró la conexión"))
             data += chunk
         return data
     try:
         user = secrets.token_hex(8).encode()
         sock.sendall(b"\x05\x01\x02")
         if read(2) != b"\x05\x02":
-            raise ConnectionError("el proxy SOCKS de Tor rechazó la conexión")
+            raise ConnectionError(tr("el proxy SOCKS de Tor rechazó la conexión"))
         sock.sendall(bytes([1, len(user)]) + user + b"\x03ktv")
         if read(2)[1] != 0:
-            raise ConnectionError("autenticación SOCKS rechazada")
+            raise ConnectionError(tr("autenticación SOCKS rechazada"))
         name = host.encode("idna")
         sock.sendall(b"\x05\x01\x00\x03" + bytes([len(name)]) + name + struct.pack(">H", port))
         head = read(4)
         if head[1] != 0:
-            raise ConnectionError(f"Tor no pudo conectar (error SOCKS {head[1]})")
+            raise ConnectionError(tr("Tor no pudo conectar (error SOCKS {value})", value=head[1]))
         read({1: 4 + 2, 4: 16 + 2}.get(head[3], read(1)[0] + 2 if head[3] == 3 else 0))
         return sock
     except BaseException:
@@ -106,7 +107,7 @@ def _download_over_tor(socks: Tuple[str, int], url: str) -> bytes:
     host = parts.hostname or ""
     onion = host.endswith(".onion")
     if parts.scheme != "https" and not (parts.scheme == "http" and onion):
-        raise ValueError("en la red Tor las listas tienen que ser https o .onion")
+        raise ValueError(tr("en la red Tor las listas tienen que ser https o .onion"))
     port = parts.port or (443 if parts.scheme == "https" else 80)
     sock = _socks_socket(socks, host, port)
     conn = http.client.HTTPConnection(host, port, timeout=TOR_TIMEOUT)
@@ -118,7 +119,7 @@ def _download_over_tor(socks: Tuple[str, int], url: str) -> bytes:
         resp = conn.getresponse()
         # Sin redirecciones: es la forma más simple de no acabar en otro sitio
         if resp.status != 200:
-            raise ValueError(f"respuesta HTTP {resp.status}")
+            raise ValueError(tr("respuesta HTTP {status}", status=resp.status))
         return resp.read(MAX_LIST_BYTES + 1)
     finally:
         conn.close()
@@ -189,18 +190,18 @@ class Blocklist:
     @staticmethod
     def parse_list(raw: bytes, signer: Optional[bytes]) -> dict:
         if len(raw) > MAX_LIST_BYTES:
-            raise ValueError("lista demasiado grande")
+            raise ValueError(tr("lista demasiado grande"))
         data = json.loads(raw.decode("utf-8"))
         if not isinstance(data, dict):
-            raise ValueError("formato no válido")
+            raise ValueError(tr("formato no válido"))
         if signer is not None:
             try:
                 sig = unb64(data.get("sig", ""))
             except Exception:
-                raise ValueError("lista sin firma") from None
+                raise ValueError(tr("lista sin firma")) from None
             body = canonical({k: v for k, v in data.items() if k != "sig"})
             if not verify(signer, sig, body):
-                raise ValueError("firma de la lista no válida")
+                raise ValueError(tr("firma de la lista no válida"))
         out = {"name": str(data.get("name", ""))[:80], "ts": time.time(),
                "rooms": {r for r in (_norm(x) for x in data.get("rooms", []) if isinstance(x, str)) if r},
                "users": {u for u in (_norm(x) for x in data.get("users", []) if isinstance(x, str)) if u},
@@ -247,7 +248,7 @@ class Blocklist:
             except Exception as e:
                 self._next_try[entry] = now + RETRY_AFTER
                 errors.append(f"{source}: {e}")
-                logger.warning("Lista de bloqueo %s: %s", source, e)
+                logger.warning(tr("Lista de bloqueo %s: %s"), source, e)
         for entry in [e for e in self.lists if e not in self.settings.blocklists]:
             del self.lists[entry]
         return errors

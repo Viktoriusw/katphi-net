@@ -1,6 +1,7 @@
 """Pantalla para crear o abrir la bóveda cifrada."""
 from __future__ import annotations
 
+from katnet._tr import tr
 import shutil
 from pathlib import Path
 
@@ -44,23 +45,23 @@ class LockScreen(QWidget):
 
         self.pass1 = QLineEdit()
         self.pass1.setEchoMode(QLineEdit.Password)
-        self.pass1.setPlaceholderText("Contraseña")
+        self.pass1.setPlaceholderText(tr("Contraseña"))
         self.pass1.returnPressed.connect(self._submit)
         v.addWidget(self.pass1)
         self.pass2 = QLineEdit()
         self.pass2.setEchoMode(QLineEdit.Password)
-        self.pass2.setPlaceholderText("Repite la contraseña")
+        self.pass2.setPlaceholderText(tr("Repite la contraseña"))
         self.pass2.returnPressed.connect(self._submit)
         v.addWidget(self.pass2)
 
         self.size_row = QWidget()
         sr = QHBoxLayout(self.size_row)
         sr.setContentsMargins(0, 0, 0, 0)
-        sr.addWidget(label("Tamaño de la bóveda", "knMuted"))
+        sr.addWidget(label(tr("Tamaño de la bóveda"), "knMuted"))
         self.size = QSpinBox()
         self.size.setRange(1, 100000)
         self.size.setValue(10)
-        self.size.setSuffix(" GB")
+        self.size.setSuffix(tr(" GB"))
         sr.addStretch()
         sr.addWidget(self.size)
         v.addWidget(self.size_row)
@@ -70,7 +71,7 @@ class LockScreen(QWidget):
         pr.setContentsMargins(0, 0, 0, 0)
         self.path = QLineEdit()
         self.path.setReadOnly(True)
-        choose = QPushButton("Cambiar…")
+        choose = QPushButton(tr("Cambiar…"))
         choose.clicked.connect(self._choose_dir)
         pr.addWidget(self.path, 1)
         pr.addWidget(choose)
@@ -86,22 +87,22 @@ class LockScreen(QWidget):
         self.button.setProperty("role", "primary")
         self.button.clicked.connect(self._submit)
         v.addWidget(self.button)
-        self.hint = label("La contraseña no se puede recuperar: si la olvidas, el contenido de la "
-                          "bóveda se pierde.", "knMuted", wrap=True)
+        self.hint = label(tr("La contraseña no se puede recuperar: si la olvidas, el contenido de la "
+                          "bóveda se pierde."), "knMuted", wrap=True)
         v.addWidget(self.hint)
         self.info = {}
 
     def refresh(self, info: dict) -> None:
         self.info = info or {}
         exists = bool(self.info.get("exists"))
-        self.title.setText("Abre tu bóveda" if exists else "Crea tu bóveda cifrada")
+        self.title.setText(tr("Abre tu bóveda") if exists else tr("Crea tu bóveda cifrada"))
         self.text.setText(
-            "Tus mensajes, contactos y archivos están cifrados en este equipo." if exists else
-            "Aquí se guardan cifrados tus mensajes, contactos, tus archivos y los que recibas "
-            "de otros usuarios. Elige una contraseña y cuánto espacio puede ocupar.")
+            tr("Tus mensajes, contactos y archivos están cifrados en este equipo.") if exists else
+            tr("Aquí se guardan cifrados tus mensajes, contactos, tus archivos y los que recibas "
+            "de otros usuarios. Elige una contraseña y cuánto espacio puede ocupar."))
         for w in (self.pass2, self.size_row, self.path_row, self.free, self.hint):
             w.setVisible(not exists)
-        self.button.setText("Abrir" if exists else "Crear bóveda")
+        self.button.setText(tr("Abrir") if exists else tr("Crear bóveda"))
         self.path.setText(self.info.get("path", ""))
         self._update_free()
         self.error.setText("")
@@ -115,13 +116,13 @@ class LockScreen(QWidget):
             p = p.parent
         try:
             free = shutil.disk_usage(p).free
-            self.free.setText(f"Libre en el disco: {fmt_size(free)}")
+            self.free.setText(tr("Libre en el disco: {value}", value=fmt_size(free)))
             self.size.setMaximum(max(1, int(free / 1024 ** 3)))
         except OSError:
             self.free.setText("")
 
     def _choose_dir(self) -> None:
-        d = QFileDialog.getExistingDirectory(self, "Carpeta de la bóveda", self.path.text())
+        d = QFileDialog.getExistingDirectory(self, tr("Carpeta de la bóveda"), self.path.text())
         if d:
             self.path.setText(str(Path(d) / "KatphiVault"))
             self._update_free()
@@ -134,10 +135,10 @@ class LockScreen(QWidget):
             self.bridge.call("vault_unlock", pw, on_done=self._done, on_error=self._fail)
             return
         if len(pw) < 8:
-            self.error.setText("La contraseña debe tener al menos 8 caracteres.")
+            self.error.setText(tr("La contraseña debe tener al menos 8 caracteres."))
             return
         if pw != self.pass2.text():
-            self.error.setText("Las contraseñas no coinciden.")
+            self.error.setText(tr("Las contraseñas no coinciden."))
             return
         self.button.setEnabled(False)
         self.bridge.call("vault_create", pw, self.size.value() * 1024, self.path.text(),

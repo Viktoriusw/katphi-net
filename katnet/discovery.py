@@ -16,6 +16,7 @@ sobran, cierra las inactivas que ningún protocolo protege.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import asyncio
 import json
 import logging
@@ -79,9 +80,9 @@ class LanDiscovery(asyncio.DatagramProtocol):
     async def _connect(self, pid: bytes, addr: str) -> None:
         try:
             await self.host.connect(pid, [addr])
-            logger.info("Nodo encontrado en la red local: %s", addr)
+            logger.info(tr("Nodo encontrado en la red local: %s"), addr)
         except Exception as e:
-            logger.debug("No se pudo conectar con el nodo local %s: %s", addr, e)
+            logger.debug(tr("No se pudo conectar con el nodo local %s: %s"), addr, e)
 
     def beacon(self) -> None:
         if self.transport and self.host.listen_port and not self.host.hide_direct_addrs:
@@ -138,7 +139,7 @@ class Discovery:
             self._lan_transport, self.lan = await loop.create_datagram_endpoint(
                 lambda: LanDiscovery(self.host), sock=sock)
         except OSError as e:
-            logger.info("Descubrimiento en red local no disponible: %s", e)
+            logger.info(tr("Descubrimiento en red local no disponible: %s"), e)
 
     async def _resolve_seeds(self) -> List[str]:
         loop = asyncio.get_running_loop()
@@ -149,7 +150,7 @@ class Discovery:
                 infos = await asyncio.wait_for(
                     loop.getaddrinfo(name, int(port or DEFAULT_PORT), type=socket.SOCK_STREAM), 5)
             except Exception as e:
-                logger.debug("Semilla DNS %s no resuelve: %s", seed, e)
+                logger.debug(tr("Semilla DNS %s no resuelve: %s"), seed, e)
                 continue
             for info in infos:
                 ip, p = info[4][0], info[4][1]
@@ -165,10 +166,10 @@ class Discovery:
             try:
                 pid, addr = parse_bootstrap(entry)
             except Exception:
-                logger.warning("Nodo de arranque no válido: %s", entry)
+                logger.warning(tr("Nodo de arranque no válido: %s"), entry)
                 continue
             if self.host.tor_only and not addr.startswith("onion:"):
-                logger.warning("Red Tor: se ignora el nodo de arranque no onion %s", entry)
+                logger.warning(tr("Red Tor: se ignora el nodo de arranque no onion %s"), entry)
                 continue
             if pid and self.host.get(pid):
                 continue
@@ -187,8 +188,8 @@ class Discovery:
             try:
                 await self.dht.bootstrap()
             except Exception as e:
-                logger.debug("Arranque de la DHT fallido: %s", e)
-        logger.info("Arranque: %s/%s nodos respondieron", ok, len(attempts))
+                logger.debug(tr("Arranque de la DHT fallido: %s"), e)
+        logger.info(tr("Arranque: %s/%s nodos respondieron"), ok, len(attempts))
         return ok
 
     async def _loop(self) -> None:
@@ -210,7 +211,7 @@ class Discovery:
                 if self.host.connections:
                     self.bootstrapped.set()
             except Exception:
-                logger.exception("Error en el gestor de conexiones")
+                logger.exception(tr("Error en el gestor de conexiones"))
 
     async def _fill(self, missing: int) -> None:
         connected = set(self.host.connections)
@@ -227,4 +228,4 @@ class Discovery:
                 if not c.tags and now - c.opened > 60]
         idle.sort(key=lambda c: c.last_active)
         for conn in idle[:excess]:
-            conn.close("exceso de conexiones")
+            conn.close(tr("exceso de conexiones"))

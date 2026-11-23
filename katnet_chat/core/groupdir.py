@@ -18,6 +18,7 @@ como cualquiera puede unirse, no son confidenciales.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import asyncio
 import hashlib
 import json
@@ -192,7 +193,7 @@ class GroupDirectory:
             try:
                 cb()
             except Exception:
-                logger.exception("Error notificando el directorio de grupos")
+                logger.exception(tr("Error notificando el directorio de grupos"))
 
     def _on_connected(self, conn: Connection) -> None:
         if len(self._synced) < 4 and conn.peer_id not in self._synced:
@@ -264,5 +265,5 @@ class GroupDirectory:
         ann = await loop.run_in_executor(None, build_announcement, user_key, fields, seq)
         self.accept(ann)
         self.pubsub.publish(TOPIC, json.dumps(ann).encode(), user_key)
-        logger.debug("Grupo público %s anunciado", short_id(unb32(ann["gid"])))
+        logger.debug(tr("Grupo público %s anunciado"), short_id(unb32(ann["gid"])))
         return ann

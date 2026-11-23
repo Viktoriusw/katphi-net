@@ -55,6 +55,13 @@ class Feature:
     def on_plus(self, active: bool) -> None:
         """Ha cambiado Katphi Net Plus (``self.node.plus``): aplicar o quitar límites."""
 
+    def plus_keys(self) -> list:
+        """Claves propias (bytes) que necesitan un ticket de Katphi Net Plus."""
+        return []
+
+    def on_plus_tickets(self) -> None:
+        """Han llegado tickets Plus nuevos (``self.node.plus_ticket(clave)``)."""
+
     def tick(self, n: int) -> None:
         """Mantenimiento periódico (cada 30 s)."""
 

@@ -6,6 +6,7 @@ también se pueden enviar desde la bóveda y guardar en ella.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 from pathlib import Path
 from typing import Dict, List
 
@@ -21,10 +22,10 @@ from katnet.ui.common import (EmptyState, FormDialog, IconButton, IconLabel, con
 from katnet.ui.netpages import SettingsSection, muted
 from katnet.ui.style import fmt_size, fmt_time, theme_colors
 
-STATE_TEXT = {"queued": "En cola", "downloading": "Descargando", "paused": "En pausa",
+STATE_TEXT = {"queued": tr("En cola"), "downloading": tr("Descargando"), "paused": tr("En pausa"),
               "error": "Error", "serving": "Compartiendo"}
-SENT_TEXT = {"sending": "Enviando", "delivered": "Entregado", "sent": "En su buzón",
-             "pending": "Pendiente: se reintentará", "failed": "No se pudo entregar"}
+SENT_TEXT = {"sending": tr("Enviando"), "delivered": tr("Entregado"), "sent": tr("En su buzón"),
+             "pending": tr("Pendiente: se reintentará"), "failed": tr("No se pudo entregar")}
 
 
 def open_path(path: str) -> None:
@@ -68,9 +69,9 @@ class TransferRow(_Row):
     def __init__(self, page: "FilesPage", t: dict, parent=None):
         super().__init__("download", parent)
         self.page = page
-        self.toggle = self.button("pause", "Pausar", self._toggle)
-        self.open = self.button("external", "Abrir", self._open)
-        self.cancel = self.button("close", "Cancelar", lambda: page.bridge.call("transfer_cancel", self.t["xfer"]))
+        self.toggle = self.button("pause", tr("Pausar"), self._toggle)
+        self.open = self.button("external", tr("Abrir"), self._open)
+        self.cancel = self.button("close", tr("Cancelar"), lambda: page.bridge.call("transfer_cancel", self.t["xfer"]))
         self.update_t(t)
 
     def update_t(self, t: dict) -> None:
@@ -80,20 +81,20 @@ class TransferRow(_Row):
         self.name.setText(t.get("name", ""))
         state = t.get("state", "")
         if out:
-            self.meta.setText(f"Compartido {fmt_size(t.get('sent', 0))} · {fmt_size(t.get('speed', 0))}/s")
+            self.meta.setText(tr("Compartido {value} · {value2}/s", value=fmt_size(t.get('sent', 0)), value2=fmt_size(t.get('speed', 0))))
             for w in (self.bar, self.toggle, self.cancel, self.open):
                 w.hide()
             return
         pct = t.get("progress", 0)
         if state == "done":
-            where = "En tu bóveda" if t.get("target") == "vault" else "Guardado en " + str(Path(t.get("path", "")).parent)
+            where = tr("En tu bóveda") if t.get("target") == "vault" else tr("Guardado en ") + str(Path(t.get("path", "")).parent)
             parts = [where, fmt_size(t.get("size", 0))]
         else:
-            parts = [STATE_TEXT.get(state, state), f"{pct * 100:.0f} % de {fmt_size(t.get('size', 0))}"]
+            parts = [STATE_TEXT.get(state, state), tr("{value:.0f} % de {value2}", value=pct * 100, value2=fmt_size(t.get('size', 0)))]
         if state == "downloading":
             parts.append(f"{fmt_size(t.get('speed', 0))}/s")
         if t.get("from_nick") or t.get("from"):
-            parts.append("de " + (t.get("from_nick") or t["from"][:12]))
+            parts.append(tr("de ") + (t.get("from_nick") or t["from"][:12]))
         if t.get("error"):
             parts.append(t["error"])
         self.meta.setText(" · ".join(parts))
@@ -101,7 +102,7 @@ class TransferRow(_Row):
         self.bar.setVisible(state != "done")
         self.toggle.setVisible(state in ("queued", "downloading", "paused", "error"))
         self.toggle.set_icon_name("pause" if state in ("queued", "downloading") else "play")
-        self.toggle.setToolTip("Pausar" if state in ("queued", "downloading") else "Reanudar")
+        self.toggle.setToolTip(tr("Pausar") if state in ("queued", "downloading") else tr("Reanudar"))
         self.cancel.setVisible(state != "done")
         self.open.setVisible(state == "done")
 
@@ -118,10 +119,10 @@ class OfferRow(_Row):
     def __init__(self, page: "FilesPage", o: dict, parent=None):
         super().__init__("file", parent)
         self.page = page
-        self.accept = self.button("download", "Guardar en la carpeta de descargas", lambda: self._accept("folder"))
-        self.to_vault = self.button("vault", "Guardar en la bóveda", lambda: self._accept("vault"))
-        self.decline = self.button("close", "Rechazar", self._decline)
-        self.more = self.button("more", "Más", self._more)
+        self.accept = self.button("download", tr("Guardar en la carpeta de descargas"), lambda: self._accept("folder"))
+        self.to_vault = self.button("vault", tr("Guardar en la bóveda"), lambda: self._accept("vault"))
+        self.decline = self.button("close", tr("Rechazar"), self._decline)
+        self.more = self.button("more", tr("Más"), self._more)
         self.bar.hide()
         self.update_o(o)
 
@@ -131,7 +132,7 @@ class OfferRow(_Row):
         self.icon.setPixmap(icons.pixmap(icons.file_icon_name(o.get("mime", ""), o["name"]), c["accent"], 22))
         self.name.setText(o["name"])
         who = o.get("nick") or o["from"][:12]
-        parts = [fmt_size(o["size"]), "de " + who, fmt_time(o["ts"])]
+        parts = [fmt_size(o["size"]), tr("de ") + who, fmt_time(o["ts"])]
         t = o.get("transfer")
         if t:
             parts.append("descargado" if t["state"] == "done" else STATE_TEXT.get(t["state"], t["state"]))
@@ -152,16 +153,16 @@ class OfferRow(_Row):
         from PySide6.QtWidgets import QMenu
         c = theme_colors()
         menu = QMenu(self)
-        menu.addAction(icons.icon("copy", c["text_secondary"]), "Copiar el ID del remitente",
+        menu.addAction(icons.icon("copy", c["text_secondary"]), tr("Copiar el ID del remitente"),
                        lambda: _copy(self.o["from"]))
-        menu.addAction(icons.icon("send", c["text_secondary"]), "Enviarle archivos…",
+        menu.addAction(icons.icon("send", c["text_secondary"]), tr("Enviarle archivos…"),
                        lambda: self.page.send_dialog(self.o["from"]))
-        menu.addAction(icons.icon("trash", c["text_secondary"]), "Quitar de la lista", self._decline)
-        menu.addAction(icons.icon("shield", c["text_secondary"]), "Bloquear al remitente", self._block)
+        menu.addAction(icons.icon("trash", c["text_secondary"]), tr("Quitar de la lista"), self._decline)
+        menu.addAction(icons.icon("shield", c["text_secondary"]), tr("Bloquear al remitente"), self._block)
         menu.exec(self.more.mapToGlobal(self.more.rect().bottomLeft()))
 
     def _block(self) -> None:
-        if confirm(self.page, "Bloquear", "No volverás a recibir archivos de este usuario.", "Bloquear"):
+        if confirm(self.page, tr("Bloquear"), tr("No volverás a recibir archivos de este usuario."), tr("Bloquear")):
             self.page.bridge.call("block_sender", self.o["from"], on_done=lambda _r: self.page.reload())
 
 
@@ -170,21 +171,21 @@ class SentRow(_Row):
         super().__init__("upload", parent)
         self.page = page
         self.bar.hide()
-        self.cancel = self.button("close", "Dejar de compartir", self._cancel)
+        self.cancel = self.button("close", tr("Dejar de compartir"), self._cancel)
         self.update_s(s)
 
     def update_s(self, s: dict) -> None:
         self.s = s
         self.name.setText(s["name"])
-        parts = [fmt_size(s["size"]), "para " + s["to"][:12] + "…", fmt_time(s["ts"]),
+        parts = [fmt_size(s["size"]), tr("para ") + s["to"][:12] + "…", fmt_time(s["ts"]),
                  SENT_TEXT.get(s["state"], s["state"])]
         if s.get("served"):
             parts.append(f"servido {fmt_size(s['served'])}")
         self.meta.setText(" · ".join(parts))
 
     def _cancel(self) -> None:
-        if confirm(self.page, "Dejar de compartir", "El destinatario ya no podrá descargar este archivo.",
-                   "Dejar de compartir"):
+        if confirm(self.page, tr("Dejar de compartir"), tr("El destinatario ya no podrá descargar este archivo."),
+                   tr("Dejar de compartir")):
             self.page.bridge.call("cancel_sent", self.s["id"], on_done=lambda _r: self.page.reload())
 
 
@@ -197,37 +198,37 @@ class SendDialog(FormDialog):
     """Enviar archivos a otro usuario por su ID."""
 
     def __init__(self, page: "FilesPage", user_id: str = ""):
-        super().__init__(page, "Enviar archivos", "Enviar")
+        super().__init__(page, tr("Enviar archivos"), tr("Enviar"))
         self.page = page
         self.bridge = page.bridge
         self.paths: List[str] = []
         self.fids: List[str] = []
         self.to = QComboBox()
         self.to.setEditable(True)
-        self.to.lineEdit().setPlaceholderText("ID de usuario (base32)")
+        self.to.lineEdit().setPlaceholderText(tr("ID de usuario (base32)"))
         self.to.setEditText(user_id)
-        self.add("Para", self.to)
+        self.add(tr("Para"), self.to)
         self.files = QListWidget()
         self.files.setMinimumHeight(140)
-        self.add("Archivos", self.files)
+        self.add(tr("Archivos"), self.files)
         row = QWidget()
         rh = QHBoxLayout(row)
         rh.setContentsMargins(0, 0, 0, 0)
-        disk = QPushButton("Añadir del disco…")
+        disk = QPushButton(tr("Añadir del disco…"))
         disk.clicked.connect(self._add_disk)
         rh.addWidget(disk)
         if self.bridge.has("chat"):
-            vault = QPushButton("Añadir de la bóveda…")
+            vault = QPushButton(tr("Añadir de la bóveda…"))
             vault.clicked.connect(self._add_vault)
             rh.addWidget(vault)
         rh.addStretch()
         self.add("", row)
         self.note = QPlainTextEdit()
-        self.note.setPlaceholderText("Nota opcional (va cifrada con la oferta)")
+        self.note.setPlaceholderText(tr("Nota opcional (va cifrada con la oferta)"))
         self.note.setFixedHeight(60)
-        self.add("Nota", self.note)
-        self.add("", muted("El destinatario recibe una oferta cifrada y decide si la descarga. "
-                           "Tu equipo sirve el archivo mientras Katphi esté abierto."))
+        self.add(tr("Nota"), self.note)
+        self.add("", muted(tr("El destinatario recibe una oferta cifrada y decide si la descarga. "
+                           "Tu equipo sirve el archivo mientras Katphi esté abierto.")))
         self.bridge.call("recent_peers", on_done=self._peers)
         if self.bridge.has("chat"):
             self.bridge.call("contacts", on_done=self._contacts, on_error=lambda e: None)
@@ -249,7 +250,7 @@ class SendDialog(FormDialog):
         self.to.setEditText(text)
 
     def _add_disk(self) -> None:
-        paths, _ = QFileDialog.getOpenFileNames(self, "Archivos para enviar")
+        paths, _ = QFileDialog.getOpenFileNames(self, tr("Archivos para enviar"))
         for p in paths:
             if p not in self.paths:
                 self.paths.append(p)
@@ -257,7 +258,7 @@ class SendDialog(FormDialog):
                                                    Path(p).name))
 
     def _add_vault(self) -> None:
-        dlg = FormDialog(self, "Elegir de la bóveda", "Añadir")
+        dlg = FormDialog(self, tr("Elegir de la bóveda"), tr("Añadir"))
         lst = QListWidget()
         lst.setSelectionMode(QAbstractItemView.ExtendedSelection)
         lst.setMinimumHeight(300)
@@ -288,8 +289,8 @@ class SendDialog(FormDialog):
 
 
 class FilesPage(QWidget):
-    TABS = (("in", "download", "Recibidos"), ("transfers", "transfer", "Transferencias"),
-            ("out", "upload", "Enviados"))
+    TABS = (("in", "download", "Recibidos"), ("transfers", "transfer", tr("Transferencias")),
+            ("out", "upload", tr("Enviados")))
 
     def __init__(self, bridge, parent=None):
         super().__init__(parent)
@@ -304,7 +305,7 @@ class FilesPage(QWidget):
         header.setObjectName("knHeader")
         hh = QHBoxLayout(header)
         hh.setContentsMargins(16, 10, 16, 10)
-        hh.addWidget(label("Archivos", "knTitle"))
+        hh.addWidget(label(tr("Archivos"), "knTitle"))
         hh.addSpacing(16)
         self.tabs = QButtonGroup(self)
         self.tab_buttons = {}
@@ -320,7 +321,7 @@ class FilesPage(QWidget):
         hh.addStretch()
         self.where = label("", "knMuted")
         hh.addWidget(self.where)
-        send = QPushButton("Enviar archivos")
+        send = QPushButton(tr("Enviar archivos"))
         send.setProperty("role", "primary")
         send.setIcon(icons.icon("send", "#ffffff"))
         send.clicked.connect(lambda: self.send_dialog())
@@ -333,10 +334,10 @@ class FilesPage(QWidget):
         self.list = self._list()
         self.sent = self._list()
         self.empties = [
-            EmptyState("download", "Nada recibido", "Las ofertas de archivos que te envíen aparecerán aquí. "
-                       "Comparte tu ID de usuario (página Red) para que te encuentren."),
-            EmptyState("transfer", "Sin transferencias", "Aquí ves las descargas en curso y lo que compartes."),
-            EmptyState("upload", "Nada enviado", "Usa «Enviar archivos» para mandar algo a otro usuario."),
+            EmptyState("download", tr("Nada recibido"), tr("Las ofertas de archivos que te envíen aparecerán aquí. "
+                       "Comparte tu ID de usuario (página Red) para que te encuentren.")),
+            EmptyState("transfer", tr("Sin transferencias"), tr("Aquí ves las descargas en curso y lo que compartes.")),
+            EmptyState("upload", tr("Nada enviado"), tr("Usa «Enviar archivos» para mandar algo a otro usuario.")),
         ]
         for lst, empty in zip((self.offers, self.list, self.sent), self.empties):
             box = QWidget()
@@ -388,7 +389,7 @@ class FilesPage(QWidget):
         self.bridge.call("sent_files", on_done=self._fill_sent)
 
     def _info(self, inf: dict) -> None:
-        self.where.setText(("Recibidos en tu bóveda o en " if inf.get("chat") else "Recibidos en ")
+        self.where.setText((tr("Recibidos en tu bóveda o en ") if inf.get("chat") else tr("Recibidos en "))
                            + inf.get("downloads_dir", ""))
 
     def _on_event(self, event: str, data) -> None:
@@ -430,7 +431,7 @@ class FilesPage(QWidget):
         self._sync(self.offers, self.offer_rows, offers, lambda o: o["id"],
                    lambda o: OfferRow(self, o), lambda w, o: w.update_o(o), 78, self.empties[0])
         n = sum(1 for o in offers if o["state"] == "new")
-        self.tab_buttons["in"].setText(f"Recibidos ({n})" if n else "Recibidos")
+        self.tab_buttons["in"].setText(tr("Recibidos ({n})", n=n) if n else tr("Recibidos"))
 
     def _fill_sent(self, sent: List[dict]) -> None:
         self._sync(self.sent, self.sent_rows, sent, lambda s: s["id"],
@@ -441,31 +442,31 @@ class FilesPage(QWidget):
         if not dlg.exec():
             return
         self.bridge.call("send_files", dlg.user_id(), dlg.paths, dlg.fids, dlg.note.toPlainText().strip(),
-                         on_done=lambda _r: (self.show_tab("out"), info(self, "Oferta enviada.")),
+                         on_done=lambda _r: (self.show_tab("out"), info(self, tr("Oferta enviada."))),
                          on_error=lambda e: error(self, e))
 
 
 class FilesSection(SettingsSection):
     def __init__(self, bridge, parent=None):
-        super().__init__(bridge, "Archivos", parent)
+        super().__init__(bridge, tr("Archivos"), parent)
         row = QHBoxLayout()
         self.folder = QLineEdit()
-        self.folder.setPlaceholderText("Descargas/Katphi")
-        choose = QPushButton("Elegir…")
+        self.folder.setPlaceholderText(tr("Descargas/Katphi"))
+        choose = QPushButton(tr("Elegir…"))
         choose.clicked.connect(self._choose)
         row.addWidget(self.folder, 1)
         row.addWidget(choose)
-        self.form.addRow("Carpeta de descargas", row)
+        self.form.addRow(tr("Carpeta de descargas"), row)
         self.autodl = QSpinBox()
         self.autodl.setRange(0, 4096)
-        self.autodl.setSuffix(" MB")
-        self.autodl.setSpecialValueText("Nunca")
-        self.form.addRow("Adjuntos del chat: descargar solos hasta", self.autodl)
-        self.form.addRow("", muted("Los adjuntos de los chats se guardan cifrados en la bóveda (Katphi Chat). "
-                                   "Las ofertas directas se guardan donde elijas al aceptarlas."))
+        self.autodl.setSuffix(tr(" MB"))
+        self.autodl.setSpecialValueText(tr("Nunca"))
+        self.form.addRow(tr("Adjuntos del chat: descargar solos hasta"), self.autodl)
+        self.form.addRow("", muted(tr("Los adjuntos de los chats se guardan cifrados en la bóveda (Katphi Chat). "
+                                   "Las ofertas directas se guardan donde elijas al aceptarlas.")))
 
     def _choose(self) -> None:
-        d = QFileDialog.getExistingDirectory(self, "Carpeta de descargas", self.folder.text())
+        d = QFileDialog.getExistingDirectory(self, tr("Carpeta de descargas"), self.folder.text())
         if d:
             self.folder.setText(d)
 

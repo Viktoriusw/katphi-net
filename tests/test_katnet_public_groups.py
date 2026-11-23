@@ -11,10 +11,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest  # noqa: E402
 
 from katnet.config import Settings  # noqa: E402
-from katnet.identity import KeyPair, b32  # noqa: E402
-from katnet.plus import PlusRequired  # noqa: E402
+from katnet.identity import KeyPair, b32, b64  # noqa: E402
+from katnet.plus import PlusRequired, PlusUnverified  # noqa: E402
 from katnet_chat.core.groupdir import build_announcement, validate_announcement  # noqa: E402
 from nodes import make_node  # noqa: E402
+from plus_tickets import TicketServer, install  # noqa: E402
 
 PASS = "contraseña de prueba"
 
@@ -64,7 +65,9 @@ def test_anuncio_firmado_y_validado():
     assert validate_announcement(dict(ann, kind="spam")) is not None
 
 
-def test_grupo_publico_de_punta_a_punta(tmp_path):
+def test_grupo_publico_de_punta_a_punta(tmp_path, monkeypatch):
+    server = install(monkeypatch, TicketServer())
+
     async def main():
         boot = await start(tmp_path, "boot")
         addr = boot.node_address()
@@ -107,6 +110,9 @@ def test_grupo_publico_de_punta_a_punta(tmp_path):
             with pytest.raises(PlusRequired):
                 await ana.group_update(gid, public=False)
             ana.set_plus(True)
+            with pytest.raises(PlusUnverified):          # Plus sin ticket firmado
+                await ana.group_update(gid, public=False)
+            ana.add_plus_tickets({b64(ana.user_key.public): server.issue(ana.user_key.public)})
             await ana.group_update(gid, public=False)
             assert await until(lambda: all(g["gid"] != gid for g in carla.public_groups()), 30)
 
@@ -115,6 +121,10 @@ def test_grupo_publico_de_punta_a_punta(tmp_path):
             assert ana.group_info(priv["gid"])["public"] is False
             await asyncio.sleep(2)
             assert all(g["gid"] != priv["gid"] for g in carla.public_groups())
+
+            # Un grupo privado con prueba de Plus: el invitado lo acepta
+            con_carla = await ana.create_group("Con Carla", [uid(carla)])
+            assert await until(lambda: con_carla["gid"] in carla.feature("chat").messenger.groups, 40)
         finally:
             for n in (carla, beto, ana, boot):
                 await n.stop()

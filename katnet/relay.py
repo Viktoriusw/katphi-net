@@ -18,6 +18,7 @@ queda con la directa y cierra la del relay.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import asyncio
 import itertools
 import logging
@@ -91,14 +92,14 @@ class RelayPipe(Pipe):
 
     def write(self, data: bytes) -> None:
         if self._eof:
-            raise ConnectionError("circuito cerrado")
+            raise ConnectionError(tr("circuito cerrado"))
         self._out += data
 
     async def drain(self) -> None:
         async with self._lock:
             while self._out:
                 if self._eof or self.conn.closed:
-                    raise ConnectionError("circuito cerrado")
+                    raise ConnectionError(tr("circuito cerrado"))
                 if self._credits <= 0:
                     self._credit.clear()
                     await self._credit.wait()
@@ -158,24 +159,24 @@ class RelayService:
         for pid in [p for p, exp in self.reservations.items() if exp < now]:
             del self.reservations[pid]
         if not self.active or conn.relayed:
-            raise_err("relay no disponible")
+            raise_err(tr("relay no disponible"))
         if conn.peer_id not in self.reservations and len(self.reservations) >= MAX_RESERVATIONS:
-            raise_err("relay lleno")
+            raise_err(tr("relay lleno"))
         self.reservations[conn.peer_id] = now + RESERVATION_TTL
         conn.tags.add("relay-reservation")
         return {"ok": True, "ttl": RESERVATION_TTL}
 
     async def _on_connect(self, conn: Connection, header: dict, payload: bytes):
         if not self.active:
-            raise_err("relay no disponible")
+            raise_err(tr("relay no disponible"))
         target = unb64(header.get("target", ""))
         if self.reservations.get(target, 0) < time.time():
-            raise_err("el destino no tiene reserva en este relay")
+            raise_err(tr("el destino no tiene reserva en este relay"))
         dst = self.host.get(target)
         if dst is None or dst.relayed:
-            raise_err("destino no conectado")
+            raise_err(tr("destino no conectado"))
         if len(self.circuits) >= self.max_circuits:
-            raise_err("demasiados circuitos")
+            raise_err(tr("demasiados circuitos"))
         cid = next(self._ids)
         circuit = Circuit(cid, conn, dst)
         self.circuits[cid] = circuit
@@ -183,7 +184,7 @@ class RelayService:
             h, _ = await dst.request({"t": "relay.incoming", "from": b64(conn.peer_id), "c": cid},
                                      timeout=10)
             if not h.get("ok"):
-                raise_err("el destino rechazó el circuito")
+                raise_err(tr("el destino rechazó el circuito"))
         except Exception:
             self.circuits.pop(cid, None)
             raise
@@ -201,7 +202,7 @@ class RelayService:
         if t == "relay.data":
             sent = circuit.inflight.get(conn.peer_id, 0) + len(payload)
             if sent > WINDOW * 2:
-                logger.debug("Circuito %s excede la ventana; se cierra", circuit.cid)
+                logger.debug(tr("Circuito %s excede la ventana; se cierra"), circuit.cid)
                 self._close_circuit(circuit)
                 return True
             circuit.inflight[conn.peer_id] = sent
@@ -263,7 +264,7 @@ class RelayClient:
     async def dial(self, relay_id: bytes, target: bytes) -> Pipe:
         conn = await self.host.connect(relay_id)
         if conn.relayed:
-            raise ConnectionError("no se encadenan relays")
+            raise ConnectionError(tr("no se encadenan relays"))
         h, _ = await conn.request({"t": "relay.connect", "target": b64(target)}, timeout=15)
         pipe = RelayPipe(self, conn, int(h["c"]))
         self.pipes[(conn.peer_id, pipe.cid)] = pipe
@@ -283,7 +284,7 @@ class RelayClient:
         try:
             await self.host.upgrade(pipe, initiator=False, expected=remote)
         except Exception as e:
-            logger.debug("Circuito entrante fallido: %s", e)
+            logger.debug(tr("Circuito entrante fallido: %s"), e)
             pipe.close()
 
     async def _on_relay_msg(self, conn: Connection, header: dict, payload: bytes) -> None:
@@ -319,14 +320,14 @@ class RelayClient:
                 return False
             h, _ = await conn.request({"t": "relay.reserve"}, timeout=10)
         except Exception as e:
-            logger.debug("Reserva en %s fallida: %s", short_id(relay_id), e)
+            logger.debug(tr("Reserva en %s fallida: %s"), short_id(relay_id), e)
             return False
         if not h.get("ok"):
             return False
         conn.tags.add("relay")
         self.reserved[relay_id] = time.time() + int(h.get("ttl", RESERVATION_TTL))
         self._update_addrs()
-        logger.info("Reserva de relay en %s", short_id(relay_id))
+        logger.info(tr("Reserva de relay en %s"), short_id(relay_id))
         return True
 
     def relay_candidates(self) -> List[bytes]:
@@ -356,7 +357,7 @@ class RelayClient:
                     self.reserved.clear()
                     self._update_addrs()
             except Exception:
-                logger.exception("Error manteniendo reservas de relay")
+                logger.exception(tr("Error manteniendo reservas de relay"))
             await asyncio.sleep(10)
 
 
@@ -396,7 +397,7 @@ class HolePuncher:
             await asyncio.sleep(rtt / 2)
             await self._punch(conn.peer_id, addrs)
         except Exception as e:
-            logger.debug("Hole punching con %s fallido: %s", conn.short, e)
+            logger.debug(tr("Hole punching con %s fallido: %s"), conn.short, e)
 
     async def _on_connect(self, conn: Connection, header: dict, payload: bytes):
         if not self.enabled or not conn.relayed:
@@ -440,9 +441,9 @@ class HolePuncher:
                 pipe = TcpPipe(reader, writer)
                 try:
                     conn = await self.host.upgrade(pipe, initiator=True, expected=peer_id)
-                    logger.info("Hole punching con %s: conexión directa", conn.short)
+                    logger.info(tr("Hole punching con %s: conexión directa"), conn.short)
                     return
                 except Exception as e:
-                    logger.debug("Handshake tras hole punching fallido: %s", e)
+                    logger.debug(tr("Handshake tras hole punching fallido: %s"), e)
                     pipe.close()
             await asyncio.sleep(0.3)

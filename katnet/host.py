@@ -17,6 +17,7 @@ alcanzable desde fuera.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import asyncio
 import collections
 import ipaddress
@@ -124,7 +125,7 @@ class Connection:
             return False
         data = wire.encode(header, payload)
         if len(data) > MAX_MESSAGE:
-            raise ValueError("mensaje demasiado grande")
+            raise ValueError(tr("mensaje demasiado grande"))
         if bulk or len(data) > FRAG:
             self._bulk.append(data)
             self.bulk_bytes += len(data)
@@ -136,7 +137,7 @@ class Connection:
     async def request(self, header: dict, payload: bytes = b"", timeout: float = 10.0,
                       bulk: bool = False) -> Tuple[dict, bytes]:
         if self.closed:
-            raise RequestError("conexión cerrada")
+            raise RequestError(tr("conexión cerrada"))
         rid = self._next_id
         self._next_id += 1
         fut = asyncio.get_running_loop().create_future()
@@ -145,7 +146,7 @@ class Connection:
             self.send(dict(header, id=rid), payload, bulk)
             return await asyncio.wait_for(fut, timeout)
         except asyncio.TimeoutError:
-            raise RequestError(f"{header.get('t')}: sin respuesta") from None
+            raise RequestError(tr("{value}: sin respuesta", value=header.get('t'))) from None
         finally:
             self._pending.pop(rid, None)
 
@@ -160,12 +161,12 @@ class Connection:
             return
         self.closed = True
         if reason:
-            logger.debug("Cerrando conexión con %s: %s", self.short, reason)
+            logger.debug(tr("Cerrando conexión con %s: %s"), self.short, reason)
         self.channel.close()
         self._wake.set()
         for fut in self._pending.values():
             if not fut.done():
-                fut.set_exception(RequestError("conexión cerrada"))
+                fut.set_exception(RequestError(tr("conexión cerrada")))
         self._pending.clear()
         try:
             current = asyncio.current_task()
@@ -178,7 +179,7 @@ class Connection:
             try:
                 cb(self)
             except Exception:
-                logger.exception("Error en callback de cierre")
+                logger.exception(tr("Error en callback de cierre"))
         self.host._on_closed(self)
 
     # ── E/S ──────────────────────────────────────────────────────────────
@@ -213,14 +214,14 @@ class Connection:
         except asyncio.CancelledError:
             pass
         except Exception as e:
-            self.close(f"error de escritura: {e}")
+            self.close(tr("error de escritura: {e}", e=e))
 
     async def _reader(self) -> None:
         try:
             while not self.closed:
                 frame = await self.channel.read_frame()
                 if not frame:
-                    raise wire.ProtocolError("trama vacía")
+                    raise wire.ProtocolError(tr("trama vacía"))
                 self.rx.add(len(frame))
                 self.host.rx.add(len(frame))
                 kind, body = frame[0], frame[1:]
@@ -229,19 +230,19 @@ class Connection:
                 elif kind in (KIND_FRAG, KIND_LAST):
                     self._rx_frag += body
                     if len(self._rx_frag) > MAX_MESSAGE:
-                        raise wire.ProtocolError("mensaje demasiado grande")
+                        raise wire.ProtocolError(tr("mensaje demasiado grande"))
                     if kind == KIND_LAST:
                         data = bytes(self._rx_frag)
                         self._rx_frag = bytearray()
                         await self._dispatch(data)
                 else:
-                    raise wire.ProtocolError("tipo de trama desconocido")
+                    raise wire.ProtocolError(tr("tipo de trama desconocido"))
         except asyncio.CancelledError:
             pass
         except (asyncio.IncompleteReadError, ConnectionError, OSError):
-            self.close("conexión cerrada por el otro extremo")
+            self.close(tr("conexión cerrada por el otro extremo"))
         except Exception as e:
-            self.close(f"error de lectura: {e}")
+            self.close(tr("error de lectura: {e}", e=e))
 
     async def _dispatch(self, data: bytes) -> None:
         header, payload = wire.decode(data)
@@ -315,11 +316,11 @@ class Host:
         except OSError:
             if not self.listen_port:
                 raise
-            logger.warning("Puerto %s ocupado; se usa uno libre", self.listen_port)
+            logger.warning(tr("Puerto %s ocupado; se usa uno libre"), self.listen_port)
             self._server = await asyncio.start_server(
                 self._on_inbound, self.listen_host, 0, **kwargs)
         self.listen_port = self._server.sockets[0].getsockname()[1]
-        logger.info("Nodo %s escuchando en el puerto %s", short_id(self.peer_id), self.listen_port)
+        logger.info(tr("Nodo %s escuchando en el puerto %s"), short_id(self.peer_id), self.listen_port)
 
     async def stop(self) -> None:
         if self._server:
@@ -343,7 +344,7 @@ class Host:
     def _task_done(self, task: asyncio.Task) -> None:
         self._tasks.discard(task)
         if not task.cancelled() and task.exception():
-            logger.debug("Tarea terminada con error: %r", task.exception())
+            logger.debug(tr("Tarea terminada con error: %r"), task.exception())
 
     # ── Protocolos ───────────────────────────────────────────────────────
 
@@ -356,13 +357,13 @@ class Host:
         rid = header.get("id")
         if fn is None:
             if rid is not None:
-                conn.send({"t": "err", "re": rid, "e": "protocolo no soportado"})
+                conn.send({"t": "err", "re": rid, "e": tr("protocolo no soportado")})
             return
         if rid is None:
             try:
                 await fn(conn, header, payload)
             except Exception:
-                logger.exception("Error en el manejador de %s", t)
+                logger.exception(tr("Error en el manejador de %s"), t)
             return
         self.spawn(self._run_request(fn, conn, header, payload))
 
@@ -374,7 +375,7 @@ class Host:
             return
         except Exception as e:
             logger.exception("Error atendiendo %s", header["t"])
-            conn.send({"t": "err", "re": header["id"], "e": f"error interno: {type(e).__name__}"})
+            conn.send({"t": "err", "re": header["id"], "e": tr("error interno: {name__}", name__=type(e).__name__)})
             return
         if res is None:
             res = {}
@@ -462,7 +463,7 @@ class Host:
         voters.add(reporter)
         best = max(self._observed.items(), key=lambda kv: len(kv[1]))[0]
         if best != self.public_ip:
-            logger.info("IP pública observada: %s", best)
+            logger.info(tr("IP pública observada: %s"), best)
             self.public_ip = best
             self.reachable = None
 
@@ -478,7 +479,7 @@ class Host:
         try:
             await self.upgrade(pipe, initiator=False)
         except Exception as e:
-            logger.debug("Conexión entrante descartada (%s): %s", pipe.remote, e)
+            logger.debug(tr("Conexión entrante descartada (%s): %s"), pipe.remote, e)
             pipe.close()
 
     async def upgrade(self, pipe: Pipe, initiator: bool,
@@ -487,17 +488,17 @@ class Host:
         channel = await handshake(pipe, self.keypair, initiator, expected)
         if self.peerstore.is_banned(channel.remote_id):
             channel.close()
-            raise HandshakeError("nodo bloqueado")
+            raise HandshakeError(tr("nodo bloqueado"))
         conn = Connection(self, channel)
         conn.start()
         conn.send(self.identify_msg(conn))
         try:
             await asyncio.wait_for(conn.identified.wait(), IDENTIFY_TIMEOUT * self.timeout_scale)
         except asyncio.TimeoutError:
-            conn.close("sin identify")
-            raise HandshakeError("el nodo no se identificó") from None
+            conn.close(tr("sin identify"))
+            raise HandshakeError(tr("el nodo no se identificó")) from None
         if conn.closed:
-            raise HandshakeError("conexión cerrada al identificar")
+            raise HandshakeError(tr("conexión cerrada al identificar"))
         return self._register(conn)
 
     def _better(self, a: Connection, b: Connection) -> Connection:
@@ -522,12 +523,12 @@ class Host:
                 conn.tags |= existing.tags
                 self._fire(self.on_connected, conn, replaced=True)
             # Cerrar con algo de margen deja terminar respuestas en vuelo
-            asyncio.get_running_loop().call_later(5, drop.close, "conexión duplicada")
+            asyncio.get_running_loop().call_later(5, drop.close, tr("conexión duplicada"))
             return keep
         self.connections[conn.peer_id] = conn
         self.peerstore.mark_ok(conn.peer_id)
-        logger.debug("Conectado con %s (%s%s)", conn.short, conn.remote or "relay",
-                     ", saliente" if conn.outbound else "")
+        logger.debug(tr("Conectado con %s (%s%s)"), conn.short, conn.remote or "relay",
+                     tr(", saliente") if conn.outbound else "")
         self._fire(self.on_connected, conn)
         return conn
 
@@ -536,7 +537,7 @@ class Host:
             try:
                 cb(conn)
             except Exception:
-                logger.exception("Error en callback de conexión")
+                logger.exception(tr("Error en callback de conexión"))
 
     def _on_closed(self, conn: Connection) -> None:
         if self.connections.get(conn.peer_id) is conn:
@@ -553,7 +554,7 @@ class Host:
         timeout = timeout or DIAL_TIMEOUT * self.timeout_scale
         if addr.startswith("onion:"):
             if self.tor_socks is None:
-                raise ConnectionError("Tor no está disponible")
+                raise ConnectionError(tr("Tor no está disponible"))
             from .tor import socks_connect
             host, port = wire.parse_onion_addr(addr)
             # Circuitos distintos por destino (aislamiento por credenciales SOCKS)
@@ -561,7 +562,7 @@ class Host:
             reader, writer = await socks_connect(self.tor_socks, host, port, timeout, isolation)
         else:
             if self.tor_only:
-                raise ConnectionError("en la red Tor no se conecta a direcciones IP")
+                raise ConnectionError(tr("en la red Tor no se conecta a direcciones IP"))
             host, port = wire.parse_tcp_addr(addr)
             reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout)
         pipe = TcpPipe(reader, writer)
@@ -575,7 +576,7 @@ class Host:
 
     async def dial_relay(self, relay_id: bytes, target: bytes) -> Connection:
         if self.relay_dialer is None:
-            raise ConnectionError("relay no disponible")
+            raise ConnectionError(tr("relay no disponible"))
         pipe = await self.relay_dialer(relay_id, target)
         try:
             return await self.upgrade(pipe, initiator=True, expected=target)
@@ -587,12 +588,12 @@ class Host:
                       timeout: Optional[float] = None) -> Connection:
         timeout = max(timeout or 0, DIAL_TIMEOUT * 2 * self.timeout_scale)
         if peer_id == self.peer_id:
-            raise ConnectionError("no se puede conectar con uno mismo")
+            raise ConnectionError(tr("no se puede conectar con uno mismo"))
         conn = self.get(peer_id)
         if conn:
             return conn
         if self.peerstore.is_banned(peer_id):
-            raise ConnectionError("nodo bloqueado")
+            raise ConnectionError(tr("nodo bloqueado"))
         if addrs:
             self.peerstore.add_addrs(peer_id, addrs)
         pending = self._dialing.get(peer_id)
@@ -608,7 +609,7 @@ class Host:
         # nodo: se recoge la excepción para que asyncio no avise de una
         # "Task exception was never retrieved".
         if not fut.cancelled() and fut.exception() is not None:
-            logger.debug("Conexión con %s fallida: %s", short_id(peer_id), fut.exception())
+            logger.debug(tr("Conexión con %s fallida: %s"), short_id(peer_id), fut.exception())
 
     async def _dial(self, peer_id: bytes) -> Connection:
         addrs = self.peerstore.addrs(peer_id)
@@ -640,8 +641,8 @@ class Host:
             except Exception as e:
                 errors.append(f"relay {short_id(relay_id)}: {e}")
         self.peerstore.mark_failure(peer_id)
-        raise ConnectionError(f"no se pudo conectar con {short_id(peer_id)}: "
-                              + ("; ".join(errors) or "sin direcciones"))
+        raise ConnectionError(tr("no se pudo conectar con {value}: ", value=short_id(peer_id))
+                              + ("; ".join(errors) or tr("sin direcciones")))
 
     async def _dial_parallel(self, peer_id: bytes, addrs: List[str]) -> Connection:
         """Happy eyeballs: lanza los intentos escalonados y gana el primero."""
@@ -664,7 +665,7 @@ class Host:
                     if t.exception() is None:
                         return t.result()
                     last_error = t.exception()
-            raise ConnectionError(str(last_error) if last_error else "sin direcciones")
+            raise ConnectionError(str(last_error) if last_error else tr("sin direcciones"))
         finally:
             for t in tasks:
                 t.cancel()
@@ -736,6 +737,6 @@ class Host:
         else:
             changed = False
         if changed:
-            logger.info("Alcanzable desde Internet: %s", self.reachable)
+            logger.info(tr("Alcanzable desde Internet: %s"), self.reachable)
             self.push_identify()
         return self.reachable

@@ -1,6 +1,7 @@
 """Direcciones y datos conocidos de otros nodos, persistidos entre sesiones."""
 from __future__ import annotations
 
+from katnet._tr import tr
 import json
 import logging
 import random
@@ -99,7 +100,7 @@ class Peerstore:
                 info.addrs = [a for a in item.get("addrs", []) if isinstance(a, str)][:MAX_ADDRS]
                 info.last_ok = float(item.get("last_ok", 0))
         except Exception as e:
-            logger.warning("No se pudo leer el peerstore: %s", e)
+            logger.warning(tr("No se pudo leer el peerstore: %s"), e)
 
     def save(self) -> None:
         if not self.path:
@@ -112,4 +113,4 @@ class Peerstore:
         try:
             write_secret(self.path, json.dumps(data).encode("utf-8"))
         except Exception as e:
-            logger.warning("No se pudo guardar el peerstore: %s", e)
+            logger.warning(tr("No se pudo guardar el peerstore: %s"), e)

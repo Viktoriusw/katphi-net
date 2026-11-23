@@ -25,6 +25,7 @@ Despacho
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import asyncio
 import collections
 import logging
@@ -136,7 +137,7 @@ class Users:
             except asyncio.CancelledError:
                 raise
             except Exception:
-                logger.exception("Error en el bucle de usuarios")
+                logger.exception(tr("Error en el bucle de usuarios"))
             tick += 1
             await asyncio.sleep(15)
 
@@ -157,7 +158,7 @@ class Users:
         try:
             return await self.dht.put(locator_key(self.key.public), rec)
         except Exception as e:
-            logger.debug("No se pudo publicar el localizador: %s", e)
+            logger.debug(tr("No se pudo publicar el localizador: %s"), e)
             return 0
 
     def republish(self) -> None:
@@ -193,7 +194,7 @@ class Users:
                 return await self.host.connect(unb64(rec["node"]), rec.get("addrs", []))
             except Exception:
                 continue
-        raise ConnectionError("el usuario no está conectado")
+        raise ConnectionError(tr("el usuario no está conectado"))
 
     # ── Envío ────────────────────────────────────────────────────────────
 
@@ -217,12 +218,12 @@ class Users:
             if h.get("ok"):
                 return "direct"
         except Exception as e:
-            logger.debug("Entrega directa a %s fallida: %s", pub[:8], e)
+            logger.debug(tr("Entrega directa a %s fallida: %s"), pub[:8], e)
         try:
             if await self.mailbox.put(user_box(unb64(pub)), env) > 0:
                 return "mailbox"
         except Exception as e:
-            logger.debug("Buzón de %s no disponible: %s", pub[:8], e)
+            logger.debug(tr("Buzón de %s no disponible: %s"), pub[:8], e)
         return None
 
     async def send(self, pub: str, body: dict) -> Optional[str]:
@@ -249,10 +250,10 @@ class Users:
                 handler = self.dm_handlers.get(str(body.get("k", "")))
                 ok = bool(handler and handler(b64(sender), body, eid))
         except EnvelopeError as e:
-            logger.debug("Sobre descartado: %s", e)
+            logger.debug(tr("Sobre descartado: %s"), e)
             return False
         except Exception:
-            logger.exception("Error procesando un sobre")
+            logger.exception(tr("Error procesando un sobre"))
             return False
         if ok:
             self._seen[eid] = None

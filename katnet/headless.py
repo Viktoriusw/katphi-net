@@ -14,6 +14,7 @@ desde un servidor.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import argparse
 import asyncio
 import logging
@@ -64,29 +65,29 @@ def groupdir_feature():
 
 
 def parse_args(argv=None):
-    p = argparse.ArgumentParser(description="Nodo de Katphi Net sin interfaz")
+    p = argparse.ArgumentParser(description=tr("Nodo de Katphi Net sin interfaz"))
     p.add_argument("--data", type=Path, default=Path("./katnet_data"),
-                   help="carpeta de datos (claves, peers, ajustes)")
+                   help=tr("carpeta de datos (claves, peers, ajustes)"))
     p.add_argument("--network", choices=("tor", "clear"), default="tor",
-                   help="tor (por defecto: nadie conoce la IP de nadie) o clear (TCP directo)")
-    p.add_argument("--tor-binary", default="", help="ruta del binario tor")
-    p.add_argument("--tor-control", default="", help="host:puerto de control de un Tor ya en marcha")
+                   help=tr("tor (por defecto: nadie conoce la IP de nadie) o clear (TCP directo)"))
+    p.add_argument("--tor-binary", default="", help=tr("ruta del binario tor"))
+    p.add_argument("--tor-control", default="", help=tr("host:puerto de control de un Tor ya en marcha"))
     p.add_argument("--port", type=int, default=47100,
-                   help="puerto P2P (en Tor, puerto virtual del servicio onion)")
-    p.add_argument("--host", default="0.0.0.0", help="dirección de escucha P2P")
+                   help=tr("puerto P2P (en Tor, puerto virtual del servicio onion)"))
+    p.add_argument("--host", default="0.0.0.0", help=tr("dirección de escucha P2P"))
     p.add_argument("--bootstrap", action="append", default=None,
-                   help="nodo de arranque (host:puerto o id@host:puerto); repetible")
+                   help=tr("nodo de arranque (host:puerto o id@host:puerto); repetible"))
     p.add_argument("--no-default-bootstrap", action="store_true",
-                   help="no usar los nodos de arranque por defecto")
-    p.add_argument("--upload", type=int, default=0, help="límite de subida en kbps (0 = sin límite)")
-    p.add_argument("--no-relay", action="store_true", help="no hacer de relay")
+                   help=tr("no usar los nodos de arranque por defecto"))
+    p.add_argument("--upload", type=int, default=0, help=tr("límite de subida en kbps (0 = sin límite)"))
+    p.add_argument("--no-relay", action="store_true", help=tr("no hacer de relay"))
     p.add_argument("--no-upnp", action="store_true")
     p.add_argument("--no-lan", action="store_true")
     p.add_argument("--super-peer", choices=("auto", "on", "off"), default="auto")
-    p.add_argument("--seed", action="append", default=[], metavar="SALA",
-                   help="repetir una sala (unirse a su malla y aportar subida)")
+    p.add_argument("--seed", action="append", default=[], metavar=tr("SALA"),
+                   help=tr("repetir una sala (unirse a su malla y aportar subida)"))
     p.add_argument("--quality", default="src", choices=("src", "low"))
-    p.add_argument("--broadcast", metavar="TÍTULO", help="crear/usar una sala y aceptar OBS")
+    p.add_argument("--broadcast", metavar=tr("TÍTULO"), help=tr("crear/usar una sala y aceptar OBS"))
     p.add_argument("--category", default="other")
     p.add_argument("--rtmp-host", default="127.0.0.1")
     p.add_argument("--rtmp-port", type=int, default=1935)
@@ -116,32 +117,32 @@ async def run(args) -> None:
     s.save()
     tv = tv_feature(enable_rtmp=bool(args.broadcast), enable_http=False)
     if tv is None and (args.seed or args.broadcast):
-        sys.exit("--seed y --broadcast necesitan el módulo de Katphi TV (katnet_tv)")
+        sys.exit(tr("--seed y --broadcast necesitan el módulo de Katphi TV (katnet_tv)"))
     gdir = groupdir_feature()
     node = NetNode(args.data, s, features=[f for f in (tv, gdir) if f is not None])
     await node.start()
-    print(f"Nodo {b32(node.host.peer_id)}")
+    print(tr("Nodo {value}", value=b32(node.host.peer_id)))
     if node.tor_mode:
-        print("Conectando a Tor…")
+        print(tr("Conectando a Tor…"))
         while node.host.onion_addr is None:
             if node.tor.state == "error":
-                print(f"Error de Tor: {node.tor.error}")
+                print(tr("Error de Tor: {error}", error=node.tor.error))
                 await node.stop()
                 return
             await asyncio.sleep(1)
         host_port = node.host.onion_addr[len("onion:"):]
-        print(f"Para usarlo como arranque:  {b32(node.host.peer_id)}@{host_port}")
+        print(tr("Para usarlo como arranque:  {value}@{host_port}", value=b32(node.host.peer_id), host_port=host_port))
     else:
-        print(f"Para usarlo como arranque:  {b32(node.host.peer_id)}@<IP pública>:{node.host.listen_port}")
+        print(tr("Para usarlo como arranque:  {value}@<IP pública>:{listen_port}", value=b32(node.host.peer_id), listen_port=node.host.listen_port))
     for room_id in args.seed:
         info = await node.watch(room_id, args.quality)
-        print(f"Repitiendo la sala {info['room_id'][:8]} ({info['rendition']})")
+        print(tr("Repitiendo la sala {value} ({value2})", value=info['room_id'][:8], value2=info['rendition']))
     if args.broadcast:
         room = next((r for r in node.rooms.values() if r.title == args.broadcast), None)
         room_id = room.room_id if room else node.create_room(args.broadcast, args.category)["room_id"]
         info = await node.start_broadcast(room_id)
-        print(f"Sala {room_id}")
-        print(f"OBS → Servidor: {info['rtmp_url']}   Clave: {info['stream_key']}")
+        print(tr("Sala {room_id}", room_id=room_id))
+        print(tr("OBS → Servidor: {value}   Clave: {value2}", value=info['rtmp_url'], value2=info['stream_key']))
 
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -156,8 +157,8 @@ async def run(args) -> None:
                 await asyncio.wait_for(stop.wait(), 60)
             except asyncio.TimeoutError:
                 st = node.status()
-                logging.info("conexiones=%s dht=%s alcanzable=%s relay=%s salas=%s grupos=%s perfiles=%s "
-                             "↓%skbps ↑%skbps",
+                logging.info(tr("conexiones=%s dht=%s alcanzable=%s relay=%s salas=%s grupos=%s perfiles=%s "
+                             "↓%skbps ↑%skbps"),
                              st["connections"], st["dht_peers"], st["reachable"],
                              st["relay_circuits"], st.get("rooms_online", "-"),
                              st.get("public_groups", "-"), len(node.profiles.profiles),

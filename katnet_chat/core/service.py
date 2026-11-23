@@ -11,6 +11,7 @@ bóveda.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import asyncio
 import logging
 import time
@@ -38,6 +39,7 @@ class ChatFeature(Feature):
         self.messenger = Messenger(node.host, node.dht, node.pubsub, node.mailbox, self.vault,
                                    node.users, directory=self.directory)
         self.messenger.plus = node.plus
+        self.messenger.plus_ticket = node.plus_ticket
         self.directory.listeners.append(lambda: self.emit("net", {"event": "public_groups", "data": None}))
         self.messenger.listeners.append(lambda ev, data: self.emit("net", {"event": ev, "data": data}))
         self.vault.listeners.append(self._on_vault_event)
@@ -83,14 +85,14 @@ class ChatFeature(Feature):
             try:
                 cb(what)
             except Exception:
-                logger.exception("Error en un oyente de la bóveda")
+                logger.exception(tr("Error en un oyente de la bóveda"))
         self.emit("net", {"event": "vault", "data": self.vault_info()})
 
     def _autolock_check(self) -> None:
         minutes = int(self.settings.vault_autolock_min or 0)
         if minutes and self.vault.unlocked and \
                 time.monotonic() - self.node.last_ui_activity > minutes * 60:
-            logger.info("Bóveda bloqueada por inactividad")
+            logger.info(tr("Bóveda bloqueada por inactividad"))
             self.vault_lock()
 
     # ── Bóveda ───────────────────────────────────────────────────────────
@@ -181,7 +183,7 @@ class ChatFeature(Feature):
 
     def _require_messenger(self) -> Messenger:
         if not self.messenger.active:
-            raise VaultLocked("abre la bóveda para usar la mensajería")
+            raise VaultLocked(tr("abre la bóveda para usar la mensajería"))
         return self.messenger
 
     def contacts(self) -> List[dict]:

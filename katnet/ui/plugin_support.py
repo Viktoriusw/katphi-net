@@ -10,6 +10,7 @@ abre la ventana de Katphi Net en su página.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import logging
 from typing import List
 
@@ -87,10 +88,10 @@ class KatnetPlugin(PluginBase):
             app = QApplication.instance()
             if app is not None:
                 app.aboutToQuit.connect(self._on_quit)
-            logger.info("[%s] Inicializado", self.PLUGIN_ID)
+            logger.info(tr("[%s] Inicializado"), self.PLUGIN_ID)
             return True
         except Exception as e:
-            logger.exception("[%s] Error al inicializar: %s", self.PLUGIN_ID, e)
+            logger.exception(tr("[%s] Error al inicializar: %s"), self.PLUGIN_ID, e)
             return False
 
     def _make_action(self) -> QAction:
@@ -149,7 +150,7 @@ class KatnetPlugin(PluginBase):
             self.sidebar_action = None
             return True
         except Exception as e:
-            logger.error("[%s] Error al cerrar: %s", self.PLUGIN_ID, e)
+            logger.error(tr("[%s] Error al cerrar: %s"), self.PLUGIN_ID, e)
             return False
 
     def close_extra(self) -> None:

@@ -13,6 +13,7 @@ se conecta a uno existente si se configura su puerto de control.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import asyncio
 import binascii
 import logging
@@ -66,9 +67,9 @@ def install_help() -> str:
     if system == "Darwin":
         return "Instala Tor: brew install tor."
     if system == "Windows":
-        return ("Descarga el Tor Expert Bundle de torproject.org y deja tor.exe en "
-                "%LOCALAPPDATA%\\Tor\\ (o indica su ruta en Ajustes).")
-    return "Instala Tor desde https://www.torproject.org/download/tor/"
+        return (tr("Descarga el Tor Expert Bundle de torproject.org y deja tor.exe en "
+                "%LOCALAPPDATA%\\Tor\\ (o indica su ruta en Ajustes)."))
+    return tr("Instala Tor desde https://www.torproject.org/download/tor/")
 
 
 # ── SOCKS5 ───────────────────────────────────────────────────────────────────
@@ -89,7 +90,7 @@ async def socks_connect(socks: Tuple[str, int], host: str, port: int, timeout: f
             await writer.drain()
             ver, method = await reader.readexactly(2)
             if ver != 5 or method == 0xFF:
-                raise TorError("el proxy SOCKS rechazó la conexión")
+                raise TorError(tr("el proxy SOCKS rechazó la conexión"))
             if method == 2:
                 user = isolation.encode()[:255]
                 pwd = b"ktv"
@@ -97,7 +98,7 @@ async def socks_connect(socks: Tuple[str, int], host: str, port: int, timeout: f
                 await writer.drain()
                 _, status = await reader.readexactly(2)
                 if status != 0:
-                    raise TorError("autenticación SOCKS rechazada")
+                    raise TorError(tr("autenticación SOCKS rechazada"))
             name = host.encode("idna")
             writer.write(b"\x05\x01\x00\x03" + bytes([len(name)]) + name + struct.pack(">H", port))
             await writer.drain()
@@ -119,12 +120,12 @@ async def socks_connect(socks: Tuple[str, int], host: str, port: int, timeout: f
     try:
         return await asyncio.wait_for(go(), timeout)
     except asyncio.TimeoutError:
-        raise TorError(f"tiempo agotado conectando con {host[:12]}… por Tor") from None
+        raise TorError(tr("tiempo agotado conectando con {value}… por Tor", value=host[:12])) from None
 
 
-_SOCKS_ERRORS = {1: "fallo general de Tor", 2: "conexión no permitida", 3: "red inalcanzable",
-                 4: "servicio onion inalcanzable", 5: "conexión rechazada", 6: "TTL expirado",
-                 7: "comando no soportado", 8: "tipo de dirección no soportado"}
+_SOCKS_ERRORS = {1: tr("fallo general de Tor"), 2: tr("conexión no permitida"), 3: tr("red inalcanzable"),
+                 4: tr("servicio onion inalcanzable"), 5: tr("conexión rechazada"), 6: tr("TTL expirado"),
+                 7: tr("comando no soportado"), 8: tr("tipo de dirección no soportado")}
 
 
 # ── Protocolo de control ─────────────────────────────────────────────────────
@@ -154,7 +155,7 @@ class TorControl:
             while True:
                 raw = await asyncio.wait_for(self.reader.readline(), 30)
                 if not raw:
-                    raise TorError("Tor cerró el puerto de control")
+                    raise TorError(tr("Tor cerró el puerto de control"))
                 text = raw.decode("utf-8", "replace").rstrip("\r\n")
                 code, sep, rest = text[:3], text[3:4], text[4:]
                 if code.startswith("6"):        # evento asíncrono: no se piden
@@ -192,7 +193,7 @@ class TorControl:
         elif "HASHEDPASSWORD" in methods and password:
             await self.command('AUTHENTICATE "%s"' % password.replace('"', '\\"'))
         else:
-            raise TorError(f"no se puede autenticar con Tor (métodos: {methods})")
+            raise TorError(tr("no se puede autenticar con Tor (métodos: {methods})", methods=methods))
 
     async def getinfo(self, key: str) -> str:
         for line in await self.command(f"GETINFO {key}"):
@@ -228,7 +229,7 @@ class TorControl:
             elif line.startswith("PrivateKey="):
                 pk = line.split("=", 1)[1]
         if not sid:
-            raise TorError("Tor no devolvió el servicio onion")
+            raise TorError(tr("Tor no devolvió el servicio onion"))
         return sid, pk
 
     async def del_onion(self, sid: str) -> None:
@@ -295,7 +296,7 @@ class TorService:
                 if self.progress >= 100:
                     break
                 if time.monotonic() > deadline:
-                    raise TorError(f"Tor no termina de conectar ({self.progress} %: {self.summary})")
+                    raise TorError(tr("Tor no termina de conectar ({progress} %: {summary})", progress=self.progress, summary=self.summary))
                 await asyncio.sleep(1)
             self.socks = await self.ctl.socks_listener()
             if self.socks[0] in ("0.0.0.0", "::"):
@@ -313,7 +314,7 @@ class TorService:
                 write_secret(self.key_file, new_key.encode())
             self.service_id = sid
             self.state = "ready"
-            logger.info("Servicio onion publicado: %s…onion", sid[:10])
+            logger.info(tr("Servicio onion publicado: %s…onion"), sid[:10])
             if on_progress:
                 on_progress()
             return self.onion
@@ -327,7 +328,7 @@ class TorService:
     async def _launch(self) -> None:
         exe = find_tor_binary(self.binary)
         if not exe:
-            raise TorError("No se encuentra Tor. " + install_help())
+            raise TorError(tr("No se encuentra Tor. ") + install_help())
         tor_dir = self.data_dir / "tor"
         tor_dir.mkdir(parents=True, exist_ok=True)
         try:
@@ -362,13 +363,13 @@ class TorService:
         deadline = time.monotonic() + 30
         while not port_file.exists() or not port_file.read_text().strip():
             if self.proc.returncode is not None:
-                raise TorError(f"Tor terminó al arrancar (código {self.proc.returncode}). {self.error}")
+                raise TorError(tr("Tor terminó al arrancar (código {returncode}). {error}", returncode=self.proc.returncode, error=self.error))
             if time.monotonic() > deadline:
-                raise TorError("Tor no abrió su puerto de control")
+                raise TorError(tr("Tor no abrió su puerto de control"))
             await asyncio.sleep(0.2)
         m = re.search(r"PORT=([\d.]+):(\d+)", port_file.read_text())
         if not m:
-            raise TorError("puerto de control de Tor no válido")
+            raise TorError(tr("puerto de control de Tor no válido"))
         self.ctl = TorControl()
         await self.ctl.connect(m.group(1), int(m.group(2)))
         # Tor sigue vivo solo mientras este controlador esté conectado

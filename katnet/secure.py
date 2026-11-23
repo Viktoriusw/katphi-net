@@ -23,6 +23,7 @@ contador como nonce por dirección.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import asyncio
 import hashlib
 import struct
@@ -117,7 +118,7 @@ class SecureChannel:
 
     async def write_frame(self, plaintext: bytes) -> None:
         if len(plaintext) > MAX_FRAME:
-            raise ValueError("trama demasiado grande")
+            raise ValueError(tr("trama demasiado grande"))
         ct = self._send.encrypt(_nonce(self._send_n), plaintext, None)
         self._send_n += 1
         self.pipe.write(_U32.pack(len(ct)) + ct)
@@ -126,7 +127,7 @@ class SecureChannel:
     async def read_frame(self) -> bytes:
         (n,) = _U32.unpack(await self.pipe.readexactly(4))
         if n > MAX_FRAME + _TAG or n < _TAG:
-            raise HandshakeError("trama de tamaño no válido")
+            raise HandshakeError(tr("trama de tamaño no válido"))
         ct = await self.pipe.readexactly(n)
         pt = self._recv.decrypt(_nonce(self._recv_n), ct, None)
         self._recv_n += 1
@@ -155,14 +156,14 @@ async def _respond(pipe: Pipe, keypair: KeyPair, e_priv: X25519PrivateKey,
     try:
         body = ChaCha20Poly1305(k_i2r).decrypt(_nonce(0), ct, None)
     except Exception:
-        raise HandshakeError("handshake corrupto") from None
+        raise HandshakeError(tr("handshake corrupto")) from None
     remote, sig = body[:KEY_LEN], body[KEY_LEN:]
     if not verify(remote, sig, b"ktv1-I" + h):
-        raise HandshakeError("firma del iniciador no válida")
+        raise HandshakeError(tr("firma del iniciador no válida"))
     if remote == keypair.public:
-        raise HandshakeError("conexión con uno mismo")
+        raise HandshakeError(tr("conexión con uno mismo"))
     if expected is not None and remote != expected:
-        raise HandshakeError("el nodo remoto no es el esperado")
+        raise HandshakeError(tr("el nodo remoto no es el esperado"))
     return SecureChannel(pipe, k_r2i, k_i2r, remote, initiator=False)
 
 
@@ -177,12 +178,12 @@ async def _handshake_initiator(pipe: Pipe, keypair: KeyPair,
         # Apertura simultánea: los dos se creen iniciadores
         other = await pipe.readexactly(KEY_LEN)
         if other == e_init:
-            raise HandshakeError("conexión con uno mismo")
+            raise HandshakeError(tr("conexión con uno mismo"))
         if e_init > other:
             return await _respond(pipe, keypair, e_priv, other, expected)
         magic = await pipe.readexactly(5)
     if magic != MAGIC_RESP:
-        raise HandshakeError("protocolo desconocido")
+        raise HandshakeError(tr("protocolo desconocido"))
     e_resp = await pipe.readexactly(KEY_LEN)
     ct = await pipe.readexactly(KEY_LEN + SIG_LEN + _TAG)
     ss = e_priv.exchange(X25519PublicKey.from_public_bytes(e_resp))
@@ -190,14 +191,14 @@ async def _handshake_initiator(pipe: Pipe, keypair: KeyPair,
     try:
         body = ChaCha20Poly1305(k_r2i).decrypt(_nonce(0), ct, None)
     except Exception:
-        raise HandshakeError("handshake corrupto") from None
+        raise HandshakeError(tr("handshake corrupto")) from None
     remote, sig = body[:KEY_LEN], body[KEY_LEN:]
     if not verify(remote, sig, b"ktv1-R" + h):
-        raise HandshakeError("firma del respondedor no válida")
+        raise HandshakeError(tr("firma del respondedor no válida"))
     if remote == keypair.public:
-        raise HandshakeError("conexión con uno mismo")
+        raise HandshakeError(tr("conexión con uno mismo"))
     if expected is not None and remote != expected:
-        raise HandshakeError("el nodo remoto no es el esperado")
+        raise HandshakeError(tr("el nodo remoto no es el esperado"))
     body = keypair.public + keypair.sign(b"ktv1-I" + h)
     pipe.write(ChaCha20Poly1305(k_i2r).encrypt(_nonce(0), body, None))
     await pipe.drain()
@@ -208,7 +209,7 @@ async def _handshake_responder(pipe: Pipe, keypair: KeyPair,
                                expected: Optional[bytes]) -> SecureChannel:
     magic = await pipe.readexactly(5)
     if magic != MAGIC_INIT:
-        raise HandshakeError("protocolo desconocido")
+        raise HandshakeError(tr("protocolo desconocido"))
     e_init = await pipe.readexactly(KEY_LEN)
     return await _respond(pipe, keypair, X25519PrivateKey.generate(), e_init, expected)
 
@@ -220,6 +221,6 @@ async def handshake(pipe: Pipe, keypair: KeyPair, initiator: bool,
     try:
         return await asyncio.wait_for(fn(pipe, keypair, expected), timeout)
     except (asyncio.IncompleteReadError, ConnectionError, OSError) as e:
-        raise HandshakeError(f"conexión cerrada durante el handshake: {e}") from None
+        raise HandshakeError(tr("conexión cerrada durante el handshake: {e}", e=e)) from None
     except asyncio.TimeoutError:
-        raise HandshakeError("tiempo de handshake agotado") from None
+        raise HandshakeError(tr("tiempo de handshake agotado")) from None

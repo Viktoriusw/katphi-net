@@ -8,6 +8,7 @@ conectado, más encuentra.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import logging
 from typing import Optional
 
@@ -21,9 +22,9 @@ from .netpages import muted, page_header
 
 logger = logging.getLogger(__name__)
 
-FILTERS = [("all", "Todo"), ("groups", "Grupos"), ("users", "Usuarios"), ("rooms", "Salas en directo")]
-NOTE = ("Solo aparece lo que tu nodo ha recibido de la red: no hay un servidor central. "
-        "Los usuarios salen aquí solo si lo activan en Ajustes.")
+FILTERS = [("all", tr("Todo")), ("groups", tr("Grupos")), ("users", tr("Usuarios")), ("rooms", tr("Salas en directo"))]
+NOTE = (tr("Solo aparece lo que tu nodo ha recibido de la red: no hay un servidor central. "
+        "Los usuarios salen aquí solo si lo activan en Ajustes."))
 
 
 class ResultRow(QWidget):
@@ -56,13 +57,13 @@ class SearchPage(QWidget):
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(0)
-        v.addWidget(page_header("Buscador", "Grupos públicos, usuarios y salas de la red"))
+        v.addWidget(page_header(tr("Buscador"), tr("Grupos públicos, usuarios y salas de la red")))
         body = QWidget()
         b = QVBoxLayout(body)
         b.setContentsMargins(16, 12, 16, 12)
         row = QHBoxLayout()
         self.query = QLineEdit()
-        self.query.setPlaceholderText("Busca por nombre, nick, ID o tema…")
+        self.query.setPlaceholderText(tr("Busca por nombre, nick, ID o tema…"))
         self.query.setClearButtonEnabled(True)
         row.addWidget(self.query, 1)
         self.kind = QComboBox()
@@ -74,7 +75,7 @@ class SearchPage(QWidget):
         self.list.setObjectName("knList")
         self.list.setSelectionMode(QListWidget.NoSelection)
         b.addWidget(self.list, 1)
-        self.empty = EmptyState("search", "Sin resultados", NOTE)
+        self.empty = EmptyState("search", tr("Sin resultados"), NOTE)
         b.addWidget(self.empty, 1)
         b.addWidget(muted(NOTE))
         v.addWidget(body, 1)
@@ -109,7 +110,7 @@ class SearchPage(QWidget):
         key = self.kind.currentData()
         kinds = ("groups", "users", "rooms") if key == "all" else (key,)
         self.bridge.call("search", self.query.text(), kinds, on_done=self._show,
-                         on_error=lambda e: logger.debug("Buscador: %s", e))
+                         on_error=lambda e: logger.debug(tr("Buscador: %s"), e))
 
     def _show(self, res: Optional[dict]) -> None:
         self.last = res or {}
@@ -125,10 +126,10 @@ class SearchPage(QWidget):
         self.empty.setVisible(n == 0)
         missing = []
         if self.last and self.last.get("groups") is None and self.kind.currentData() in ("all", "groups"):
-            missing.append("grupos (instala Katphi Chat)")
+            missing.append(tr("grupos (instala Katphi Chat)"))
         if self.last and self.last.get("rooms") is None and self.kind.currentData() in ("all", "rooms"):
             missing.append("salas (instala Katphi TV)")
-        self.empty.text.setText(NOTE + ("\n\nPara buscar " + " y ".join(missing) + "." if missing else ""))
+        self.empty.text.setText(NOTE + (tr("\n\nPara buscar ") + " y ".join(missing) + "." if missing else ""))
 
     def _add(self, row: ResultRow) -> int:
         it = QListWidgetItem()
@@ -138,31 +139,31 @@ class SearchPage(QWidget):
         return 1
 
     def _add_group(self, g: dict) -> int:
-        kind = "Canal" if g.get("kind") == "channel" else "Grupo"
-        detail = f"{kind} público · {g.get('members', 0)} miembros"
+        kind = tr("Canal") if g.get("kind") == "channel" else tr("Grupo")
+        detail = tr("{kind} público · {value} miembros", kind=kind, value=g.get('members', 0))
         if g.get("about"):
             detail += " · " + g["about"]
         if g.get("joined"):
-            actions = [("Abrir", lambda _c=False: self._open_page("chat"), True)]
+            actions = [(tr("Abrir"), lambda _c=False: self._open_page("chat"), True)]
         elif g.get("pending"):
-            actions = [("Solicitado", lambda _c=False: None, False)]
+            actions = [(tr("Solicitado"), lambda _c=False: None, False)]
         else:
-            actions = [("Unirse", lambda _c=False, gid=g["gid"]: self._join(gid), True)]
-        return self._add(ResultRow(g.get("name", "Grupo"), detail, actions))
+            actions = [(tr("Unirse"), lambda _c=False, gid=g["gid"]: self._join(gid), True)]
+        return self._add(ResultRow(g.get("name") or tr("Grupo"), detail, actions))
 
     def _add_user(self, u: dict) -> int:
         detail = f"ID {u['user_id'][:16]}…" + (f" · {u['bio']}" if u.get("bio") else "")
-        actions = [("Copiar ID", lambda _c=False, uid=u["user_id"]: QGuiApplication.clipboard().setText(uid), True)]
+        actions = [(tr("Copiar ID"), lambda _c=False, uid=u["user_id"]: QGuiApplication.clipboard().setText(uid), True)]
         if self.bridge.has("chat"):
-            actions.insert(0, ("Escribir", lambda _c=False, uid=u["user_id"]: self._write(uid), True))
+            actions.insert(0, (tr("Escribir"), lambda _c=False, uid=u["user_id"]: self._write(uid), True))
         return self._add(ResultRow(f"{u.get('nick', '')}  ·  #{u.get('tag', '')}", detail, actions))
 
     def _add_room(self, r: dict) -> int:
-        detail = f"En directo · {r.get('viewers', 0)} espectadores"
+        detail = tr("En directo · {value} espectadores", value=r.get('viewers', 0))
         if r.get("streamer"):
             detail = f"{r['streamer']} · " + detail
-        actions = [("Ver", lambda _c=False, room=r: self._watch(room), True)]
-        return self._add(ResultRow(r.get("title", "Sala"), detail, actions))
+        actions = [(tr("Ver"), lambda _c=False, room=r: self._watch(room), True)]
+        return self._add(ResultRow(r.get("title") or tr("Sala"), detail, actions))
 
     # ── Acciones ─────────────────────────────────────────────────────────
 
@@ -174,8 +175,8 @@ class SearchPage(QWidget):
 
     def _join(self, gid: str) -> None:
         def done(_conv):
-            info(self, "Solicitud enviada. Entrarás en el grupo en cuanto su administrador la reciba "
-                       "(suele tardar unos segundos).")
+            info(self, tr("Solicitud enviada. Entrarás en el grupo en cuanto su administrador la reciba "
+                       "(suele tardar unos segundos)."))
             self.refresh()
         self.bridge.call("join_public", gid, on_done=done, on_error=lambda e: error(self, e))
 

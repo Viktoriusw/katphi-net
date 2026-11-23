@@ -1,6 +1,7 @@
 """AMF0: el formato de los comandos RTMP (connect, publish, onMetaData...)."""
 from __future__ import annotations
 
+from katnet._tr import tr
 import struct
 from typing import Any, List, Tuple
 
@@ -28,7 +29,7 @@ def _read_str(data: bytes, pos: int, long: bool = False) -> Tuple[str, int]:
         (n,) = struct.unpack_from(">H", data, pos)
         pos += 2
     if pos + n > len(data):
-        raise AmfError("cadena truncada")
+        raise AmfError(tr("cadena truncada"))
     return data[pos:pos + n].decode("utf-8", "replace"), pos + n
 
 
@@ -44,7 +45,7 @@ def _read_props(data: bytes, pos: int) -> Tuple[dict, int]:
 
 def read_value(data: bytes, pos: int) -> Tuple[Any, int]:
     if pos >= len(data):
-        raise AmfError("fin de datos")
+        raise AmfError(tr("fin de datos"))
     marker = data[pos]
     pos += 1
     if marker == NUMBER:
@@ -73,7 +74,7 @@ def read_value(data: bytes, pos: int) -> Tuple[Any, int]:
         return UNDEF, pos
     if marker == DATE:
         return struct.unpack_from(">d", data, pos)[0], pos + 10
-    raise AmfError(f"tipo AMF0 no soportado: {marker}")
+    raise AmfError(tr("tipo AMF0 no soportado: {marker}", marker=marker))
 
 
 def decode_all(data: bytes) -> List[Any]:
@@ -114,7 +115,7 @@ def write_value(v: Any) -> bytes:
         for val in v:
             out += write_value(val)
         return bytes(out)
-    raise AmfError(f"no se puede codificar {type(v)}")
+    raise AmfError(tr("no se puede codificar {value}", value=type(v)))
 
 
 def encode(*values: Any) -> bytes:

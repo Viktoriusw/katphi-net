@@ -15,6 +15,7 @@ que una web cualquiera abierta en el navegador lea el flujo por localhost.
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import asyncio
 import json
 import logging
@@ -34,7 +35,7 @@ START_TIMEOUT = 45.0
 STALL_TIMEOUT = 90.0
 
 PLAYER_HTML = """<!doctype html>
-<html lang="es"><head><meta charset="utf-8"><title>Katphi TV</title>
+<html lang="{lang}"><head><meta charset="utf-8"><title>Katphi TV</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 html,body{margin:0;height:100%;background:#000;color:#ddd;font:14px system-ui,sans-serif}
@@ -49,13 +50,13 @@ const streamUrl = base.replace(/\\/([^\\/]+)$/, '/$1.mp4').replace('/{tok}/', '/
 const v = document.getElementById('v'), msg = document.getElementById('msg');
 function say(t){ msg.textContent = t; msg.style.display = t ? 'block' : 'none'; }
 async function start(){
-  say('Conectando con la sala…');
+  say('{t_connecting}');
   let info;
   for (let i = 0; i < 60; i++) {
     try { info = await (await fetch(infoUrl)).json(); if (info.codecs) break; } catch(e) {}
     await new Promise(r => setTimeout(r, 1000));
   }
-  if (!info || !info.codecs) { say('La sala no emite ahora mismo.'); return; }
+  if (!info || !info.codecs) { say('{t_offline}'); return; }
   const mime = 'video/mp4; codecs="' + info.codecs + '"';
   if (!window.MediaSource || !MediaSource.isTypeSupported(mime)) {
     say('Este motor no reproduce ' + info.codecs + '. Usa el reproductor nativo de Katphi TV.');
@@ -91,7 +92,7 @@ async function start(){
     if (done) break;
     queue.push(value); pump();
   }
-  say('Reconectando…');
+  say('{t_reconnecting}');
   setTimeout(() => location.reload(), 1500);
 }
 start();
@@ -155,7 +156,7 @@ class HttpServer:
             except ValueError:
                 return await self._send(writer, 404, b"room not found")
             if kind == "watch":
-                html = PLAYER_HTML.replace("{tok}", self.token).encode("utf-8")
+                html = self._player_html().encode("utf-8")
                 return await self._send(writer, 200, html, "text/html; charset=utf-8")
             if kind == "info" and last.endswith(".json"):
                 return await self._info(writer, room, last[:-5])
@@ -167,12 +168,26 @@ class HttpServer:
         except (ConnectionError, asyncio.IncompleteReadError):
             pass
         except Exception:
-            logger.exception("Error en el servidor HTTP local")
+            logger.exception(tr("Error en el servidor HTTP local"))
         finally:
             try:
                 writer.close()
             except Exception:
                 pass
+
+    def _player_html(self) -> str:
+        """Página del reproductor con los textos en el idioma del navegador."""
+        try:
+            from i18n import get_language
+            lang = get_language()
+        except ImportError:
+            lang = "es"
+        html = PLAYER_HTML.replace("{tok}", self.token).replace("{lang}", lang)
+        for key, text in (("{t_connecting}", tr("Conectando con la sala…")),
+                          ("{t_offline}", tr("La sala no emite ahora mismo.")),
+                          ("{t_reconnecting}", tr("Reconectando…"))):
+            html = html.replace(key, text.replace("\\", "").replace("'", "\\'"))
+        return html
 
     async def _send(self, writer, status: int, body: bytes, ctype: str = "text/plain") -> None:
         reason = {200: "OK", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed",
@@ -254,7 +269,7 @@ class HttpServer:
             if behind_ms > MAX_BEHIND_MS:
                 start = swarm.choose_start()
                 if start is not None and start > pn:
-                    logger.info("Reproductor retrasado %.0f s: salto al directo", behind_ms / 1000)
+                    logger.info(tr("Reproductor retrasado %.0f s: salto al directo"), behind_ms / 1000)
                     pn = start
             cursor.pn = pn
             piece = await self._next(swarm, cursor, pn)
@@ -275,7 +290,7 @@ class HttpServer:
             if swarm.edge > pn and waited >= skip_after:
                 nxt = swarm.next_start_after(pn)
                 if nxt is not None and nxt <= swarm.edge:
-                    logger.info("Trozo %s no llegó a tiempo; salto a %s", pn, nxt)
+                    logger.info(tr("Trozo %s no llegó a tiempo; salto a %s"), pn, nxt)
                     pn = nxt
                     cursor.pn = pn
                     waited = 0.0

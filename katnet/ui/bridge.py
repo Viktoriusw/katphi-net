@@ -10,6 +10,7 @@ Puente entre la interfaz Qt (hilo principal) y el nodo (su propio hilo asyncio).
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import logging
 import threading
 from pathlib import Path
@@ -160,18 +161,19 @@ class NodeBridge(QObject):
              on_error: Optional[Callable] = None, **kwargs) -> None:
         if not self.ready or self.node is None:
             if on_error:
-                on_error(RuntimeError("Katphi Net todavía está arrancando"))
+                on_error(RuntimeError(tr("Katphi Net todavía está arrancando")))
             return
         try:
             fn = getattr(self.node, method)
         except AttributeError:
-            err = FeatureMissing(f"esta función necesita otro plugin de Katphi Net ({method})")
+            err = FeatureMissing(tr("esta función necesita otro plugin de Katphi Net ({method})", method=method))
             if on_error:
                 on_error(err)
             else:
-                logger.warning("Katphi Net: %s", err)
+                logger.warning(tr("Katphi Net: %s"), err)
             return
-        if method not in ("status", "peers", "transfers", "set_plus"):
+        if method not in ("status", "peers", "transfers", "set_plus", "plus_ticket_needs",
+                          "add_plus_tickets"):
             self.node.touch()       # actividad del usuario (bloqueo automático de la bóveda)
         fut = self.thread.call(fn, *args, **kwargs)
 
@@ -189,7 +191,7 @@ class NodeBridge(QObject):
             if on_error:
                 on_error(error)
             else:
-                logger.warning("Katphi Net: %s", error)
+                logger.warning(tr("Katphi Net: %s"), error)
             return
         if on_done:
             on_done(result)

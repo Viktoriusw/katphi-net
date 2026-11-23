@@ -1,6 +1,7 @@
 """Ajustes de Katphi Net (JSON en la carpeta de datos) y rutas de datos."""
 from __future__ import annotations
 
+from katnet._tr import tr
 import json
 import logging
 import os
@@ -115,7 +116,7 @@ class Settings:
                             continue
                         setattr(s, k, v)
             except Exception as e:
-                logger.warning("Ajustes de Katphi Net no válidos (%s); se usan los de fábrica", e)
+                logger.warning(tr("Ajustes de Katphi Net no válidos (%s); se usan los de fábrica"), e)
         s._path = path
         return s
 
@@ -138,4 +139,4 @@ class Settings:
             tmp.write_text(json.dumps(self.to_dict(), indent=2, ensure_ascii=False), "utf-8")
             tmp.replace(self._path)
         except Exception as e:
-            logger.warning("No se pudieron guardar los ajustes: %s", e)
+            logger.warning(tr("No se pudieron guardar los ajustes: %s"), e)

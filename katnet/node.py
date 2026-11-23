@@ -18,22 +18,24 @@ NodeThread) que desde el nodo sin interfaz (headless.py).
 """
 from __future__ import annotations
 
+from katnet._tr import tr
 import asyncio
 import concurrent.futures
 import inspect
 import logging
+import json
 import os
 import threading
 import time
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Union
 
-from . import wire
+from . import plus_ticket, wire
 from .config import DEFAULT_BOOTSTRAP, Settings, default_data_dir
 from .discovery import Discovery
 from .feature import Feature
 from .host import Host, is_public_ip
-from .identity import KeyPair, b32, short_id
+from .identity import KeyPair, b32, b64, short_id, unb64, write_secret
 from .kademlia import DHT
 from .mailbox import MailboxService
 from .peerstore import Peerstore
@@ -46,7 +48,7 @@ from .users import Users
 
 logger = logging.getLogger(__name__)
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 FEATURE_TICK = 30
 
 BASE_LIVE_SETTINGS = {"upload_kbps", "relay_enabled", "nickname", "discoverable", "bio"}
@@ -77,6 +79,7 @@ class NetNode:
         self.listeners: List[Callable[[str, object], None]] = []
         self.features: Dict[str, Feature] = {}
         self.plus = False               # Katphi Net Plus (lo indica el navegador)
+        self.plus_tickets: Dict[str, dict] = self._load_plus_tickets()   # b64(clave) -> ticket
         self.upnp = PortMapping()
         self.tor: Optional[TorService] = None
         self.started = False
@@ -156,7 +159,7 @@ class NetNode:
         for f in self.__dict__.get("features", {}).values():
             if hasattr(f, name):
                 return getattr(f, name)
-        raise AttributeError(f"ningún módulo de Katphi Net ofrece «{name}»")
+        raise AttributeError(tr("ningún módulo de Katphi Net ofrece «{name}»", name=name))
 
     def has_feature(self, name: str) -> bool:
         return name in self.features
@@ -191,7 +194,7 @@ class NetNode:
         try:
             await feature.stop()
         except Exception:
-            logger.exception("Error parando el módulo %s", name)
+            logger.exception(tr("Error parando el módulo %s"), name)
         for other in self.features.values():
             other.on_feature_removed(feature)
         self.emit("features", self.feature_list())
@@ -206,7 +209,7 @@ class NetNode:
             try:
                 cb(event, data)
             except Exception:
-                logger.exception("Error en un oyente de eventos")
+                logger.exception(tr("Error en un oyente de eventos"))
 
     def touch(self) -> None:
         """La interfaz avisa de actividad (para el bloqueo automático)."""
@@ -236,15 +239,15 @@ class NetNode:
         self._tasks.append(self.host.spawn(self._feature_loop()))
         self._tasks.append(self.host.spawn(self._status_loop()))
         self._tasks.append(self.host.spawn(self._profile_loop()))
-        logger.info("Katphi Net %s: nodo %s (%s)", VERSION, short_id(self.host.peer_id),
-                    ", ".join(self.features) or "sin módulos")
+        logger.info(tr("Katphi Net %s: nodo %s (%s)"), VERSION, short_id(self.host.peer_id),
+                    ", ".join(self.features) or tr("sin módulos"))
 
     async def stop(self) -> None:
         for f in reversed(list(self.features.values())):
             try:
                 await asyncio.wait_for(f.stop(), 8)
             except Exception:
-                logger.exception("Error parando el módulo %s", f.name)
+                logger.exception(tr("Error parando el módulo %s"), f.name)
         for t in self._tasks:
             t.cancel()
         self.profiles.stop()
@@ -264,7 +267,7 @@ class NetNode:
             onion = await self.tor.start(self.host.listen_port, port,
                                          on_progress=lambda: self.emit("status", self.status()))
         except Exception as e:
-            logger.error("Katphi Net no puede usar Tor: %s", e)
+            logger.error(tr("Katphi Net no puede usar Tor: %s"), e)
             self.emit("status", self.status())
             return
         self.host.tor_socks = self.tor.socks
@@ -305,7 +308,7 @@ class NetNode:
                 if tick % 10 == 0:
                     self.peerstore.save()
             except Exception:
-                logger.exception("Error en el mantenimiento de red")
+                logger.exception(tr("Error en el mantenimiento de red"))
 
     async def _feature_loop(self) -> None:
         n = 0
@@ -316,7 +319,7 @@ class NetNode:
                 try:
                     f.tick(n)
                 except Exception:
-                    logger.exception("Error en el mantenimiento de %s", f.name)
+                    logger.exception(tr("Error en el mantenimiento de %s"), f.name)
 
     async def _profile_loop(self) -> None:
         await asyncio.sleep(5)
@@ -324,7 +327,7 @@ class NetNode:
             try:
                 await self.publish_profile()
             except Exception:
-                logger.exception("Error publicando el perfil")
+                logger.exception(tr("Error publicando el perfil"))
             await asyncio.sleep(PROFILE_INTERVAL)
 
     async def publish_profile(self) -> bool:
@@ -399,12 +402,13 @@ class NetNode:
             "tx_kbps": round(h.tx.rate * 8 / 1000),
             "upload_limit_kbps": self.settings.upload_kbps,
             "plus": self.plus,
+            "plus_verified": self.plus_ticket(self.user_key.public) is not None,
         }
         for f in list(self.features.values()):
             try:
                 st.update(f.status())
             except Exception:
-                logger.exception("Error en el estado de %s", f.name)
+                logger.exception(tr("Error en el estado de %s"), f.name)
         return st
 
     def peers(self) -> List[dict]:
@@ -446,15 +450,15 @@ class NetNode:
         try:
             pid, addr = parse_bootstrap(entry)
         except Exception:
-            raise ValueError("dirección de nodo no válida (formato: id@xxxx.onion:47100)")
+            raise ValueError(tr("dirección de nodo no válida (formato: id@xxxx.onion:47100)"))
         if self.host.tor_only and not addr.startswith("onion:"):
-            raise ValueError("en la red Tor solo se puede conectar con direcciones .onion")
+            raise ValueError(tr("en la red Tor solo se puede conectar con direcciones .onion"))
         if pid == self.host.peer_id:
-            raise ValueError("esa es la dirección de este mismo nodo")
+            raise ValueError(tr("esa es la dirección de este mismo nodo"))
         try:
             conn = await (self.host.connect(pid, [addr]) if pid else self.host.dial_tcp(addr))
         except Exception as e:
-            raise ConnectionError(f"no se pudo conectar con el nodo: {e}") from e
+            raise ConnectionError(tr("no se pudo conectar con el nodo: {e}", e=e)) from e
         self.discovery.bootstrapped.set()
         self.host.spawn(self.dht.bootstrap())
         entry = entry.strip()
@@ -473,17 +477,83 @@ class NetNode:
                 d.update(extra())
         return d
 
+    # ── Tickets de Katphi Net Plus (firma ciega, ver plus_ticket.py) ──────
+
+    def _tickets_path(self) -> Path:
+        return self.data_dir / "plus_tickets.json"
+
+    def _load_plus_tickets(self) -> Dict[str, dict]:
+        try:
+            data = json.loads(self._tickets_path().read_text("utf-8"))
+            return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, dict)}
+        except (OSError, ValueError, AttributeError):
+            return {}
+
+    def _save_plus_tickets(self) -> None:
+        write_secret(self._tickets_path(), json.dumps(self.plus_tickets).encode("utf-8"))
+
+    def plus_keys(self) -> List[bytes]:
+        """Claves propias que necesitan ticket: la de usuario y las que pida cada módulo
+        (las salas de TV propias)."""
+        keys = [self.user_key.public]
+        for f in list(self.features.values()):
+            try:
+                keys += [k for k in f.plus_keys() if k not in keys]
+            except Exception:
+                logger.exception(tr("Error en las claves Plus de %s"), f.name)
+        return keys
+
+    def plus_ticket(self, key: bytes, at: Optional[float] = None) -> Optional[dict]:
+        """Ticket propio válido para ``key`` (en ``at``; ahora y un minuto más si es None)."""
+        t = self.plus_tickets.get(b64(key))
+        if t is None:
+            return None
+        margin = 60 if at is None else 0
+        return t if plus_ticket.ticket_valid(t, key, at=at, margin=margin) else None
+
+    def plus_ticket_needs(self) -> List[str]:
+        """Claves (b64) sin ticket o con un ticket que caduca pronto. El navegador
+        las ciega y pide la firma al servidor de Katphi (solo con Plus)."""
+        if not self.plus:
+            return []
+        return [b64(k) for k in self.plus_keys()
+                if not plus_ticket.ticket_valid(self.plus_tickets.get(b64(k)), k,
+                                                margin=plus_ticket.RENEW_BEFORE_S)]
+
+    def add_plus_tickets(self, tickets: Dict[str, dict]) -> int:
+        """Guarda los tickets recibidos que sean válidos para claves propias."""
+        own = {b64(k): k for k in self.plus_keys()}
+        added = 0
+        for kb, t in (tickets or {}).items():
+            key = own.get(kb)
+            if key is not None and plus_ticket.ticket_valid(t, key):
+                self.plus_tickets[kb] = t
+                added += 1
+        # Fuera los caducados y los de claves que ya no son nuestras (salas borradas)
+        self.plus_tickets = {kb: t for kb, t in self.plus_tickets.items()
+                             if kb in own and plus_ticket.ticket_valid(t, own[kb])}
+        self._save_plus_tickets()
+        if added:
+            logger.info(tr("Katphi Net Plus: %d tickets nuevos"), added)
+            for f in list(self.features.values()):
+                try:
+                    f.on_plus_tickets()
+                except Exception:
+                    logger.exception(tr("Error aplicando tickets Plus en %s"), f.name)
+            self.emit("status", self.status())
+        return added
+
     def set_plus(self, active: bool) -> bool:
         """El navegador indica si la cuenta tiene Katphi Net Plus."""
         active = bool(active)
         if active != self.plus:
             self.plus = active
-            logger.info("Katphi Net Plus %s", "activo" if active else "inactivo")
+            logger.info("Katphi Net Plus %s", tr("activo") if active else tr("inactivo"))
             for f in list(self.features.values()):
                 try:
                     f.on_plus(active)
                 except Exception:
-                    logger.exception("Error aplicando Plus en %s", f.name)
+                    logger.exception(tr("Error aplicando Plus en %s"), f.name)
             self.emit("status", self.status())
         return self.plus
 
@@ -549,7 +619,7 @@ class NodeThread:
         self.thread = threading.Thread(target=self._run, name="katphi-net", daemon=True)
         self.thread.start()
         if not self._ready.wait(timeout):
-            raise TimeoutError("el nodo de Katphi Net no arrancó")
+            raise TimeoutError(tr("el nodo de Katphi Net no arrancó"))
         if self.error:
             raise self.error
 
@@ -561,7 +631,7 @@ class NodeThread:
             self.loop.run_until_complete(self.node.start())
         except BaseException as e:
             self.error = e
-            logger.exception("No se pudo arrancar el nodo de Katphi Net")
+            logger.exception(tr("No se pudo arrancar el nodo de Katphi Net"))
             self._ready.set()
             return
         self._ready.set()
@@ -580,7 +650,7 @@ class NodeThread:
     def call(self, fn, *args, **kwargs) -> concurrent.futures.Future:
         if self.loop is None or not self.loop.is_running():
             f: concurrent.futures.Future = concurrent.futures.Future()
-            f.set_exception(RuntimeError("el nodo no está en marcha"))
+            f.set_exception(RuntimeError(tr("el nodo no está en marcha")))
             return f
         if inspect.iscoroutinefunction(fn):
             return asyncio.run_coroutine_threadsafe(fn(*args, **kwargs), self.loop)
@@ -595,7 +665,7 @@ class NodeThread:
         try:
             asyncio.run_coroutine_threadsafe(self.node.stop(), self.loop).result(timeout)
         except Exception as e:
-            logger.warning("Parada del nodo incompleta: %s", e)
+            logger.warning(tr("Parada del nodo incompleta: %s"), e)
         self.loop.call_soon_threadsafe(self.loop.stop)
         if self.thread:
             self.thread.join(timeout)
