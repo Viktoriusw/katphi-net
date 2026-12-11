@@ -1,7 +1,7 @@
 {
   "id": "katphi_chat",
   "name": "Katphi Chat",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "author": "Katphi Team",
   "description": "Mensajería P2P sobre Tor cifrada de extremo a extremo (chats, grupos, canales e invitaciones) y bóveda cifrada en tu disco con el tamaño que elijas.",
   "premium": false,

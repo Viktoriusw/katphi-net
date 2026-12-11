@@ -48,7 +48,7 @@ from .users import Users
 
 logger = logging.getLogger(__name__)
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 FEATURE_TICK = 30
 
 BASE_LIVE_SETTINGS = {"upload_kbps", "relay_enabled", "nickname", "discoverable", "bio"}

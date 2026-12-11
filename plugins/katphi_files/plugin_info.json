@@ -1,7 +1,7 @@
 {
   "id": "katphi_files",
   "name": "Katphi Files",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "author": "Katphi Team",
   "description": "Envío de archivos P2P sobre Tor, cifrado, verificado bloque a bloque y reanudable, sin servidores. Gratis hasta 100 MB por archivo; sin límite de tamaño con Katphi Net Plus.",
   "premium": false,

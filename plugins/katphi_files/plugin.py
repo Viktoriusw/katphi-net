@@ -64,7 +64,7 @@ if _katnet_version(os.path.dirname(os.path.dirname(os.path.abspath(sys.modules["
                    "los plugins de Katphi Net"), sys.modules["katnet"].__file__)
 
 PLUGIN_ID = "katphi_files"
-PLUGIN_VERSION = "1.2.0"
+PLUGIN_VERSION = "1.3.1"
 
 
 class KatphiFilesPlugin(KatnetPlugin):
@@ -94,6 +94,26 @@ class KatphiFilesPlugin(KatnetPlugin):
     def sections(self):
         from katnet_files.ui.transfers import FilesSection
         return [SectionSpec("files", FilesSection, 500)]
+
+    def initialize(self, browser_instance) -> bool:
+        ok = super().initialize(browser_instance)
+        if ok:
+            try:   # avisos de archivos nuevos para el control por voz desde el arranque
+                from katnet_files.assistant import FilesTools
+                self._assistant = FilesTools(self)
+                self._assistant._watch()
+            except Exception as e:
+                logger.warning("[%s] Asistente no disponible: %s", PLUGIN_ID, e)
+        return ok
+
+    def get_assistant_tools(self):
+        """Uso por voz o desde el chat del asistente (katnet_files/assistant.py)."""
+        if self.bridge is None:
+            return []
+        from katnet_files.assistant import FilesTools
+        if getattr(self, "_assistant", None) is None:
+            self._assistant = FilesTools(self)
+        return [self._assistant.spec()]
 
 
 # ─── Interfaz del módulo (UnifiedPluginManager) ──────────────────────────────

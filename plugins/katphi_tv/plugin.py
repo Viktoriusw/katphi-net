@@ -64,7 +64,7 @@ if _katnet_version(os.path.dirname(os.path.dirname(os.path.abspath(sys.modules["
                    "los plugins de Katphi Net"), sys.modules["katnet"].__file__)
 
 PLUGIN_ID = "katphi_tv"
-PLUGIN_VERSION = "1.2.0"
+PLUGIN_VERSION = "1.3.1"
 
 
 class KatphiTVPlugin(KatnetPlugin):
@@ -119,6 +119,15 @@ class KatphiTVPlugin(KatnetPlugin):
         for win in list(self.players.values()):
             win.close()
         self.players.clear()
+
+    def get_assistant_tools(self):
+        """Uso por voz o desde el chat del asistente (katnet_tv/assistant.py)."""
+        if self.bridge is None:
+            return []
+        from katnet_tv.assistant import TVTools
+        if getattr(self, "_assistant", None) is None:
+            self._assistant = TVTools(self)
+        return [self._assistant.spec()]
 
 
 # ─── Interfaz del módulo (UnifiedPluginManager) ──────────────────────────────

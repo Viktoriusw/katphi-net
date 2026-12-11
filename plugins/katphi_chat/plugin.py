@@ -64,7 +64,7 @@ if _katnet_version(os.path.dirname(os.path.dirname(os.path.abspath(sys.modules["
                    "los plugins de Katphi Net"), sys.modules["katnet"].__file__)
 
 PLUGIN_ID = "katphi_chat"
-PLUGIN_VERSION = "1.2.0"
+PLUGIN_VERSION = "1.3.1"
 
 
 class KatphiChatPlugin(KatnetPlugin):
@@ -106,6 +106,26 @@ class KatphiChatPlugin(KatnetPlugin):
     def rail(self):
         from katnet_chat.ui.gate import VaultLockButton
         return [RailSpec("vault_lock", lambda bridge, win: VaultLockButton(bridge), 10)]
+
+    def initialize(self, browser_instance) -> bool:
+        ok = super().initialize(browser_instance)
+        if ok:
+            try:   # avisos de mensajes nuevos para el control por voz desde el arranque
+                from katnet_chat.assistant import ChatTools
+                self._assistant = ChatTools(self)
+                self._assistant._watch()
+            except Exception as e:
+                logger.warning("[katphi_chat] Asistente no disponible: %s", e)
+        return ok
+
+    def get_assistant_tools(self):
+        """Leer y enviar mensajes por voz o desde el chat del asistente (katnet_chat/assistant.py)."""
+        if self.bridge is None:
+            return []
+        from katnet_chat.assistant import ChatTools
+        if getattr(self, "_assistant", None) is None:
+            self._assistant = ChatTools(self)
+        return [self._assistant.spec()]
 
 
 # ─── Interfaz del módulo (UnifiedPluginManager) ──────────────────────────────
