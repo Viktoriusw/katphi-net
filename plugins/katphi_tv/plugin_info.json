@@ -6,8 +6,6 @@
   "description": "Televisión en directo P2P sobre Tor, sin servidor central: emite desde OBS y mira las salas de otros usuarios.",
   "premium": false,
   "price": 0,
-  "currency": "EUR",
-  "billing_cycle": "free",
   "trial_days": 0,
   "category": "network",
   "tags": [

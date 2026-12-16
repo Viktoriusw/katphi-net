@@ -1,6 +1,6 @@
-# Katphi Net: TV, Chat y Files (plugins premium de Katphi Browser)
+# Katphi Net: TV, Chat y Files (plugins gratuitos de Katphi Browser)
 
-Red privada **P2P sin servidor central** sobre Tor. Se vende como **tres plugins premium
+Red privada **P2P sin servidor central** sobre Tor. Son **tres plugins gratuitos
 independientes**, que se pueden instalar por separado o juntos:
 
 | Plugin (id) | Qué hace | Paquete propio |
@@ -196,7 +196,7 @@ El botón de cada plugin en la barra lateral abre la ventana de Katphi Net en su
 
 ## Integración en Katphi Browser
 
-Los plugins no viajan en `katphi-browser`. Para que el navegador los cargue con licencia hay
+Los plugins no viajan en `katphi-browser`. Para que el navegador los cargue hay
 que aplicar `integration/katphi-browser.patch`:
 
 ```bash
@@ -208,20 +208,20 @@ El parche hace tres cosas:
 
 - **`unified_plugin_manager.py`**: añade `katphi_tv`, `katphi_chat` y `katphi_files` a
   `plugin_configs_data`. Sin esa entrada, `get_plugin_access()` trata el plugin como
-  desconocido y no lo carga aunque haya licencia.
+  desconocido y no lo carga.
 - **`katphi_*.spec`**: añade imports ocultos (módulos de la biblioteca estándar y primitivas
   de `cryptography`). Los plugins descargados no pasan por el análisis de PyInstaller.
 - **`unified_plugin_config.json`**: añade las tres fichas del catálogo.
 
 En el **backend**:
 
-- Dar de alta los tres plugins (licencias y prueba de 7 días cada uno).
+- Dar de alta los tres plugins en la tienda (gratuitos).
 - Generar los ZIP con `python3 tools/package_plugins.py`. El navegador descarga cada ZIP de
   `/api/plugins/<id>/file` y antes pide su SHA-256 a `/api/plugins/<id>/checksum`; sin
   checksum válido no instala nada. Cada ZIP lleva `<id>/plugin.py`, `plugin_info.json`,
   `assets/`, `katnet/` y solo el paquete de su producto.
 
-Para desarrollar sin licencia, desde el código fuente:
+Para desarrollar desde el código fuente:
 
 ```bash
 python3 tools/package_plugins.py

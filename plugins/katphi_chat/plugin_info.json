@@ -6,8 +6,6 @@
   "description": "Mensajería P2P sobre Tor cifrada de extremo a extremo (chats, grupos, canales e invitaciones) y bóveda cifrada en tu disco con el tamaño que elijas.",
   "premium": false,
   "price": 0,
-  "currency": "EUR",
-  "billing_cycle": "free",
   "trial_days": 0,
   "category": "communication",
   "tags": [

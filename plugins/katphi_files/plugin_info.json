@@ -6,8 +6,6 @@
   "description": "Envío de archivos P2P sobre Tor, cifrado, verificado bloque a bloque y reanudable, sin servidores. Gratis hasta 100 MB por archivo; sin límite de tamaño con Katphi Net Plus.",
   "premium": false,
   "price": 0,
-  "currency": "EUR",
-  "billing_cycle": "free",
   "trial_days": 0,
   "category": "network",
   "tags": [
