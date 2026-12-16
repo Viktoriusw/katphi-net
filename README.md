@@ -13,8 +13,7 @@ Los tres comparten la base `katnet` (red, Tor, identidad, interfaz común), que 
 dentro de cada ZIP. **Toda la red funciona sobre Tor.**
 Cada nodo es un servicio onion y se conecta a los demás solo a través de Tor.
 
-> Repositorio privado. Los plugins **no** se publican en `katphi-browser` (público): se
-> distribuyen desde la tienda de plugins con licencia.
+> Los plugins se distribuyen desde la tienda de plugins de Katphi; su código es abierto (MIT).
 
 ## Cómo conviven los tres plugins
 
@@ -320,3 +319,9 @@ KATPHI_BROWSER_DIR=../katphi-browser python3 -m pytest
   - Entrar por enlace necesita que un administrador esté conectado en algún momento.
 - **Archivos**: se descargan del remitente; quien ya los tiene puede servirlos, pero aún no se buscan otras fuentes automáticamente.
 - **Contenido**: no hay moderación central. Hay filtros locales, listas comunitarias firmadas y salas bloqueadas que no se reenvían. Conviene revisar el aspecto legal antes de lanzar.
+
+## Licencia
+
+Código abierto con licencia [MIT](LICENSE). Forma parte de
+[Katphi Browser](https://github.com/Viktoriusw/katphi-browser): el navegador y todos sus plugins
+son de código abierto.
